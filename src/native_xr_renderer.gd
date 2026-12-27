@@ -90,7 +90,7 @@ func draws_secondary_screens() -> bool:
 	return renderer != null and renderer.has_method("set_secondary_screens")
 
 ## The part of the decoded frame a screen shows: "pixels" (its size in the decoded frame) and
-## "crop" ((x, y, w, h) in [0, 1], top-left origin, half a texel clear of the neighbouring
+## "crop" ((x, y, w, h) in [0, 1], top-left origin; the warp shader keeps samples inside the
 ## screen; empty when it fills the frame). {} when it can't be told.
 func screen_part(screen: VRScreen) -> Dictionary:
 	var media: Vector2i = main.primary_media_size()
@@ -106,12 +106,19 @@ func screen_part(screen: VRScreen) -> Dictionary:
 	if rect.size.x <= 0 or rect.size.y <= 0 or rect == Rect2i(Vector2i.ZERO, frame):
 		return {"pixels": media, "crop": PackedFloat32Array()}
 	var pixels := Vector2i(maxi(1, roundi(rect.size.x * float(media.x) / frame.x)), maxi(1, roundi(rect.size.y * float(media.y) / frame.y)))
-	var hx := 0.5 / media.x
-	var hy := 0.5 / media.y
+	# Exact, so a 1:1 screen maps pixel for pixel. The native shader keeps its
+	# filtering off the neighbouring monitors.
 	var crop := PackedFloat32Array([
-		float(rect.position.x) / frame.x + hx, float(rect.position.y) / frame.y + hy,
-		float(rect.size.x) / frame.x - 2.0 * hx, float(rect.size.y) / frame.y - 2.0 * hy])
+		float(rect.position.x) / frame.x, float(rect.position.y) / frame.y,
+		float(rect.size.x) / frame.x, float(rect.size.y) / frame.y])
 	return {"pixels": pixels, "crop": crop}
+
+## The crop for on-device depth, whose capture shader has no such guard: half a
+## texel in from each edge.
+static func depth_capture_crop(crop: PackedFloat32Array, media: Vector2i) -> PackedFloat32Array:
+	if crop.is_empty(): return crop
+	return PackedFloat32Array([crop[0] + 0.5 / media.x, crop[1] + 0.5 / media.y,
+		crop[2] - 1.0 / media.x, crop[3] - 1.0 / media.y])
 
 # A retained/idle browser provider is not a browser output. Once a monitor
 # tab owns this surface it must join the decoder's native secondary layers.
@@ -247,7 +254,7 @@ func refresh() -> void:
 		# On-device depth then sees the primary alone, matching what the primary draws.
 		var source = main.primary_capture_source()
 		if source and source.has_method("set_native_depth_capture_crop"):
-			source.set_native_depth_capture_crop(primary_crop)
+			source.set_native_depth_capture_crop(depth_capture_crop(primary_crop, main.primary_media_size()))
 	var mode := _mode()
 	var mode_changed := mode != _last_mode
 	if not stream_started or size != _last_size:
@@ -335,8 +342,37 @@ func _sync_geometry() -> void:
 	renderer.set_compositor_sharpening(_native_compositor_sharpening())
 	if renderer.has_method("set_crt_mode"):
 		renderer.set_crt_mode(main.settings.screen_crt_mode)
+	if renderer.has_method("set_shown_size"):
+		var shown := shown_size(main.primary_screen)
+		renderer.set_shown_size(shown)
+		renderer.set_shrink_window(shrink_window)
+		# A still desktop decodes nothing new: redraw once the size has really changed.
+		if absf(shown.x - _drawn_shown.x) > 0.03 * maxf(_drawn_shown.x, 1.0):
+			_drawn_shown = shown
+			_force_redraw = true
 	if draws_secondary_screens():
 		_sync_secondary_screens()
+
+## Averages a screen down when it has more pixels than the headset shows it with,
+## which steadies wavy text. Only a plain 2D SDR desktop on the primary screen so far.
+## Off until longer use shows it doesn't tire the eyes.
+var shrink_smoothing := false
+## How crisp the averaging is: 1.6 is soft, 3 crisp.
+var shrink_window := 3.0
+var _drawn_shown := Vector2.ZERO
+
+## Panel pixels per degree at the middle of the view: Quest 3, then every other Quest.
+const QUEST3_PIXELS_PER_DEGREE := 25.0
+const PIXELS_PER_DEGREE := 20.0
+
+## The panel pixels a screen spans, seen from where the head is.
+static func panel_pixels(size: Vector2, distance: float, per_degree: float) -> Vector2:
+	return size / maxf(distance, 0.1) * rad_to_deg(1.0) * per_degree
+
+func shown_size(screen: VRScreen) -> Vector2:
+	if not shrink_smoothing: return Vector2.ZERO
+	return panel_pixels(screen.mesh_size, (screen.global_position - main.xr_camera.global_position).length(),
+		QUEST3_PIXELS_PER_DEGREE if main.device_is_quest3 else PIXELS_PER_DEGREE)
 
 var _secondary_signature := ""
 
@@ -352,6 +388,7 @@ func _sync_secondary_screens() -> void:
 			continue
 		var entry := _layer_geometry(screen)
 		entry["pixels"] = part.pixels
+		entry["shown"] = shown_size(screen)
 		entry["crop"] = part.crop
 		var shown: Vector4 = screen.display_crop
 		entry["display_crop"] = PackedFloat32Array([shown.x, shown.y, shown.z, shown.w])

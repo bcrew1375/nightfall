@@ -70,6 +70,9 @@ static const char *FRAGMENT_SRC =
 		"uniform float u_dispTexels;\n"
 		"uniform float u_lowResWidth;\n"
 		"uniform float u_frameWidth;\n"
+		"uniform vec2 u_sourceSize;\n"
+		"uniform vec2 u_shown;\n"
+		"uniform float u_shrinkWindow;\n"
 		"uniform float u_debugSolid;\n"
 		"uniform vec4 u_screenCrop;\n"
 		"uniform vec4 u_screenKey;\n"
@@ -109,6 +112,72 @@ static const char *FRAGMENT_SRC =
 		"}\n"
 		"#endif\n"
 		"out vec4 fragColor;\n"
+		// Stay half a source texel inside this screen's part of the frame, and
+		// this eye's half of it, so linear filtering can't blend in a neighbouring
+		// monitor or the other eye. u_sourceSize is that part's size in texels:
+		// textureSize() of an external texture isn't dependable. The driver filters
+		// an external texture's subsampled chroma, which may still reach further.
+		"vec2 clampToSource(vec2 tc) {\n"
+		"    vec2 texels = u_sourceSize;\n"
+		"    if (u_stereoMode == 1) texels.x *= 0.5;\n"
+		"    else if (u_stereoMode == 2) texels *= 0.5;\n"
+		"    vec2 guard = min(0.5 / texels, vec2(0.5));\n"
+		"    return clamp(tc, guard, 1.0 - guard);\n"
+		"}\n"
+		// A screen with more pixels than the headset shows it with loses some of
+		// them when the compositor samples it: thin strokes then swell and fade
+		// along their length, and text looks wavy. Average what lands on one panel
+		// pixel first. u_shown is the panel pixels the screen spans, 0 for no
+		// averaging. Nothing changes until a panel pixel covers a whole texel.
+		// Light is averaged, not encoded colour, which would darken every edge;
+		// hence whole texels too, as the sampler blends encoded colour between them.
+		"vec4 sampleAt(vec2 tc) {\n"
+		"    tc = clampToSource(tc);\n"
+		"    if (u_stereoMode == 1) {\n"
+		"        tc.x = (u_eyeIndex < 0.5) ? tc.x * 0.5 : tc.x * 0.5 + 0.5;\n"
+		"    } else if (u_stereoMode == 2) {\n"
+		"        tc = (u_eyeIndex < 0.5) ? vec2(tc.x * 0.5, tc.y * 0.5 + 0.25)\n"
+		"                                      : vec2(tc.x * 0.5 + 0.5, tc.y * 0.5 + 0.25);\n"
+		"    }\n"
+		"    return texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy);\n"
+		"}\n"
+		"vec3 lightAt(vec2 tc) {\n"
+		"    vec3 c = sampleAt(tc).rgb;\n"
+		"    return pow(max(c, vec3(0.0)), vec3(2.2));\n"
+		"}\n"
+		"vec2 lobe(vec2 x) {\n"
+		"    x *= 3.14159265;\n"
+		"    return sin(x) / max(x, vec2(0.0001));\n"
+		"}\n"
+		"vec4 sampleSource(vec2 tc) {\n"
+		"    if (u_shown.x <= 0.0 || u_shown.y <= 0.0 || u_screenKey.a > 0.0) return sampleAt(tc);\n"
+		"    vec2 texels = u_sourceSize;\n"
+		"    if (u_stereoMode == 1) texels.x *= 0.5;\n"
+		"    else if (u_stereoMode == 2) texels *= 0.5;\n"
+		// A windowed sinc along each axis: the outer texels count against, which
+		// keeps strokes crisper than a plain average. At 1:1 only the middle one
+		// counts. Beyond 1.9 the middle would turn negative.
+		"    vec2 ratio = clamp(texels * u_screenCrop.zw / u_shown, vec2(1.0), vec2(1.9));\n"
+		"    if (max(ratio.x, ratio.y) < 1.01) return sampleAt(tc);\n"
+		"    vec2 near = lobe(1.0 / ratio) * lobe(1.0 / (ratio * u_shrinkWindow));\n"
+		"    vec2 far = lobe(2.0 / ratio) * lobe(2.0 / (ratio * u_shrinkWindow));\n"
+		"    vec2 total = 1.0 + 2.0 * (near + far);\n"
+		"    near /= total;\n"
+		"    far /= total;\n"
+		"    vec2 px = vec2(1.0 / texels.x, 0.0);\n"
+		"    vec2 py = vec2(0.0, 1.0 / texels.y);\n"
+		"    vec3 light = lightAt(tc) * (1.0 / total.x + 1.0 / total.y - 1.0)\n"
+		"            + near.x * (lightAt(tc - px) + lightAt(tc + px))\n"
+		"            + near.y * (lightAt(tc - py) + lightAt(tc + py));\n"
+		"    vec3 outer = far.x * (lightAt(tc - 2.0 * px) + lightAt(tc + 2.0 * px))\n"
+		"            + far.y * (lightAt(tc - 2.0 * py) + lightAt(tc + 2.0 * py));\n"
+		// The outer texels take light from dark strokes and add it to bright ones.
+		// Black has none to give, so add a little less or the picture brightens.
+		"    vec3 plain = light / (1.0 - 2.0 * (far.x + far.y));\n"
+		"    light += outer;\n"
+		"    light = mix(plain, light, mix(vec3(1.0), vec3(0.75), greaterThan(light, plain)));\n"
+		"    return vec4(pow(max(light, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);\n"
+		"}\n"
 		"void main() {\n"
 		"    vec2 displayUV = u_screenCrop.xy + v_plain * u_screenCrop.zw;\n"
 		"    if (u_debugSolid > 0.5) { fragColor = vec4(1.0, 0.0, 1.0, 1.0); return; }\n"
@@ -172,18 +241,11 @@ static const char *FRAGMENT_SRC =
 		// composited cursor unaffected, while AI-3D is on; recovers instantly
 		// once AI-3D is turned off. Clamping here is correct regardless of
 		// the exact upstream cause of a bad tc.x/tc.y.
-		"    tc = clamp(tc, 0.0, 1.0);\n"
-		"    if (u_stereoMode == 1) {\n"
-		"        tc.x = (u_eyeIndex < 0.5) ? tc.x * 0.5 : tc.x * 0.5 + 0.5;\n"
-		"    } else if (u_stereoMode == 2) {\n"
-		"        tc = (u_eyeIndex < 0.5) ? vec2(tc.x * 0.5, tc.y * 0.5 + 0.25)\n"
-		"                                      : vec2(tc.x * 0.5 + 0.5, tc.y * 0.5 + 0.25);\n"
-		"    }\n"
 		"#ifdef NIGHTFALL_PICTURE\n"
-		"    vec3 color = texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy).rgb;\n"
+		"    vec3 color = sampleSource(tc).rgb;\n"
 		"    fragColor = vec4(applyPicture(color), 1.0);\n"
 		"#else\n"
-		"    fragColor = texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy);\n"
+		"    fragColor = sampleSource(tc);\n"
 		"#endif\n"
 		"#ifdef NIGHTFALL_CRT\n"
 		"    fragColor.rgb = crtShade(fragColor.rgb, v_plain);\n"
@@ -225,6 +287,9 @@ static const char *HDR_FRAGMENT_SRC =
 		"uniform float u_dispTexels;\n"
 		"uniform float u_lowResWidth;\n"
 		"uniform float u_frameWidth;\n"
+		"uniform vec2 u_sourceSize;\n"
+		"uniform vec2 u_shown;\n"
+		"uniform float u_shrinkWindow;\n"
 		"uniform float u_debugSolid;\n"
 		"uniform vec4 u_screenCrop;\n"
 		"uniform vec4 u_screenKey;\n"
@@ -273,6 +338,71 @@ static const char *HDR_FRAGMENT_SRC =
 		"    c = (c - 0.5) * u_contrast + 0.5 + u_brightness;\n"
 		"    return pow(max(c, vec3(0.0)), vec3(1.0 / u_gamma));\n"
 		"}\n"
+		// As in FRAGMENT_SRC.
+		"vec2 clampToSource(vec2 tc) {\n"
+		"    vec2 texels = u_sourceSize;\n"
+		"    if (u_stereoMode == 1) texels.x *= 0.5;\n"
+		"    else if (u_stereoMode == 2) texels *= 0.5;\n"
+		"    vec2 guard = min(0.5 / texels, vec2(0.5));\n"
+		"    return clamp(tc, guard, 1.0 - guard);\n"
+		"}\n"
+		// A screen with more pixels than the headset shows it with loses some of
+		// them when the compositor samples it: thin strokes then swell and fade
+		// along their length, and text looks wavy. Average what lands on one panel
+		// pixel first. u_shown is the panel pixels the screen spans, 0 for no
+		// averaging. Nothing changes until a panel pixel covers a whole texel.
+		// Light is averaged, not encoded colour, which would darken every edge;
+		// hence whole texels too, as the sampler blends encoded colour between them.
+		"vec4 sampleAt(vec2 tc) {\n"
+		"    tc = clampToSource(tc);\n"
+		"    if (u_stereoMode == 1) {\n"
+		"        tc.x = (u_eyeIndex < 0.5) ? tc.x * 0.5 : tc.x * 0.5 + 0.5;\n"
+		"    } else if (u_stereoMode == 2) {\n"
+		"        tc = (u_eyeIndex < 0.5) ? vec2(tc.x * 0.5, tc.y * 0.5 + 0.25)\n"
+		"                                      : vec2(tc.x * 0.5 + 0.5, tc.y * 0.5 + 0.25);\n"
+		"    }\n"
+		"    return texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy);\n"
+		"}\n"
+		"vec3 lightAt(vec2 tc) {\n"
+		"    vec3 c = sampleAt(tc).rgb;\n"
+		"    c *= c;\n"
+		// PQ is far steeper than SDR or HLG.
+		"    return u_colorTransfer == 1 ? c * c : c;\n"
+		"}\n"
+		"vec2 lobe(vec2 x) {\n"
+		"    x *= 3.14159265;\n"
+		"    return sin(x) / max(x, vec2(0.0001));\n"
+		"}\n"
+		"vec4 sampleSource(vec2 tc) {\n"
+		"    if (u_shown.x <= 0.0 || u_shown.y <= 0.0 || u_screenKey.a > 0.0) return sampleAt(tc);\n"
+		"    vec2 texels = u_sourceSize;\n"
+		"    if (u_stereoMode == 1) texels.x *= 0.5;\n"
+		"    else if (u_stereoMode == 2) texels *= 0.5;\n"
+		// A windowed sinc along each axis: the outer texels count against, which
+		// keeps strokes crisper than a plain average. At 1:1 only the middle one
+		// counts. Beyond 1.9 the middle would turn negative.
+		"    vec2 ratio = clamp(texels * u_screenCrop.zw / u_shown, vec2(1.0), vec2(1.9));\n"
+		"    if (max(ratio.x, ratio.y) < 1.01) return sampleAt(tc);\n"
+		"    vec2 near = lobe(1.0 / ratio) * lobe(1.0 / (ratio * u_shrinkWindow));\n"
+		"    vec2 far = lobe(2.0 / ratio) * lobe(2.0 / (ratio * u_shrinkWindow));\n"
+		"    vec2 total = 1.0 + 2.0 * (near + far);\n"
+		"    near /= total;\n"
+		"    far /= total;\n"
+		"    vec2 px = vec2(1.0 / texels.x, 0.0);\n"
+		"    vec2 py = vec2(0.0, 1.0 / texels.y);\n"
+		"    vec3 light = lightAt(tc) * (1.0 / total.x + 1.0 / total.y - 1.0)\n"
+		"            + near.x * (lightAt(tc - px) + lightAt(tc + px))\n"
+		"            + near.y * (lightAt(tc - py) + lightAt(tc + py));\n"
+		"    vec3 outer = far.x * (lightAt(tc - 2.0 * px) + lightAt(tc + 2.0 * px))\n"
+		"            + far.y * (lightAt(tc - 2.0 * py) + lightAt(tc + 2.0 * py));\n"
+		// The outer texels take light from dark strokes and add it to bright ones.
+		// Black has none to give, so add a little less or the picture brightens.
+		"    vec3 plain = light / (1.0 - 2.0 * (far.x + far.y));\n"
+		"    light += outer;\n"
+		"    light = mix(plain, light, mix(vec3(1.0), vec3(0.75), greaterThan(light, plain)));\n"
+		"    light = max(light, vec3(0.0));\n"
+		"    return vec4(sqrt(u_colorTransfer == 1 ? sqrt(light) : light), 1.0);\n"
+		"}\n"
 		"void main() {\n"
 		"    vec2 displayUV = u_screenCrop.xy + v_plain * u_screenCrop.zw;\n"
 		"    if (u_debugSolid > 0.5) { fragColor = vec4(1.0, 0.0, 1.0, 1.0); return; }\n"
@@ -310,14 +440,7 @@ static const char *HDR_FRAGMENT_SRC =
 		"    } else if (u_depthProcessStage > 0) {\n"
 		"        tc.x -= u_disparity * (d - u_convergence);\n"
 		"    }\n"
-		"    tc = clamp(tc, 0.0, 1.0);\n"
-		"    if (u_stereoMode == 1) {\n"
-		"        tc.x = (u_eyeIndex < 0.5) ? tc.x * 0.5 : tc.x * 0.5 + 0.5;\n"
-		"    } else if (u_stereoMode == 2) {\n"
-		"        tc = (u_eyeIndex < 0.5) ? vec2(tc.x * 0.5, tc.y * 0.5 + 0.25)\n"
-		"                                      : vec2(tc.x * 0.5 + 0.5, tc.y * 0.5 + 0.25);\n"
-		"    }\n"
-		"    vec3 encoded = texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy).rgb;\n"
+		"    vec3 encoded = sampleSource(tc).rgb;\n"
 		"    fragColor = vec4(applyPicture(hdrToSdr(encoded)), 1.0);\n"
 		"    if (u_screenKey.a > 0.0) fragColor = nightfall_chroma_key(fragColor, applyPicture(u_screenKey.rgb), u_screenKey.a);\n"
 		"}\n";
@@ -550,6 +673,44 @@ static const char *DELAY_COPY_FRAGMENT_SRC =
 		"void main() {\n"
 		"    fragColor = texture(u_texture, (u_texmatrix * vec4(v_plain, 0.0, 1.0)).xy);\n"
 		"}\n";
+
+// sampleSource() for the common case, a 2D SDR desktop with nothing else done to
+// the picture. u_texture is an sRGB copy of this screen's part of the frame and
+// the target is sRGB too, so the GPU converts to light and back for free.
+static const char *SHRINK_FRAGMENT_SRC =
+		"#version 300 es\n"
+		"precision highp float;\n"
+		"in vec2 v_plain;\n"
+		"uniform sampler2D u_texture;\n"
+		"uniform vec4 u_screenCrop;\n"
+		// Middle, 1 away, 2 away.
+		"uniform vec3 u_weightX;\n"
+		"uniform vec3 u_weightY;\n"
+		"out vec4 fragColor;\n"
+		"void main() {\n"
+		"    vec2 tc = u_screenCrop.xy + v_plain * u_screenCrop.zw;\n"
+		"    vec3 light = texture(u_texture, tc).rgb * (u_weightX.x + u_weightY.x - 1.0)\n"
+		"            + u_weightX.y * (textureOffset(u_texture, tc, ivec2(-1, 0)).rgb + textureOffset(u_texture, tc, ivec2(1, 0)).rgb)\n"
+		"            + u_weightY.y * (textureOffset(u_texture, tc, ivec2(0, -1)).rgb + textureOffset(u_texture, tc, ivec2(0, 1)).rgb);\n"
+		"    vec3 outer = u_weightX.z * (textureOffset(u_texture, tc, ivec2(-2, 0)).rgb + textureOffset(u_texture, tc, ivec2(2, 0)).rgb)\n"
+		"            + u_weightY.z * (textureOffset(u_texture, tc, ivec2(0, -2)).rgb + textureOffset(u_texture, tc, ivec2(0, 2)).rgb);\n"
+		"    vec3 plain = light / (1.0 - 2.0 * (u_weightX.z + u_weightY.z));\n"
+		"    light += outer;\n"
+		"    light = mix(plain, light, mix(vec3(1.0), vec3(0.75), greaterThan(light, plain)));\n"
+		"    fragColor = vec4(light, 1.0);\n"
+		"}\n";
+
+// The weights sampleSource() works out, for one axis.
+static void shrink_weights(float p_texels, float p_shown, float p_window, float *r_weights) {
+	const float ratio = std::fmin(std::fmax(p_texels / p_shown, 1.0f), 1.9f);
+	auto lobe = [](float x) { return std::sin(x * (float)M_PI) / (x * (float)M_PI); };
+	const float near = lobe(1.0f / ratio) * lobe(1.0f / (ratio * p_window));
+	const float far = lobe(2.0f / ratio) * lobe(2.0f / (ratio * p_window));
+	const float total = 1.0f + 2.0f * (near + far);
+	r_weights[0] = 1.0f / total;
+	r_weights[1] = near / total;
+	r_weights[2] = far / total;
+}
 
 static const char *OFFSET_FRAGMENT_SRC =
 		"#version 300 es\n"
@@ -1003,6 +1164,9 @@ bool NightfallXrRenderer::init_gl() {
 		uniforms.disp_texels = glGetUniformLocation(program, "u_dispTexels");
 		uniforms.low_res_width = glGetUniformLocation(program, "u_lowResWidth");
 		uniforms.frame_width = glGetUniformLocation(program, "u_frameWidth");
+		uniforms.source_size = glGetUniformLocation(program, "u_sourceSize");
+		uniforms.shown = glGetUniformLocation(program, "u_shown");
+		uniforms.shrink_window = glGetUniformLocation(program, "u_shrinkWindow");
 		uniforms.debug_solid = glGetUniformLocation(program, "u_debugSolid");
 		uniforms.screen_crop = glGetUniformLocation(program, "u_screenCrop");
 		uniforms.screen_key = glGetUniformLocation(program, "u_screenKey");
@@ -1122,6 +1286,16 @@ bool NightfallXrRenderer::init_gl() {
 	glUniform1i(glGetUniformLocation(upsample_program, "u_texture"), 0);
 	glUniform1i(glGetUniformLocation(upsample_program, "u_depth"), 1);
 	glUniform1i(u_upsample_depth_guide, 2);
+
+	// Optional: without it, sampleSource() does the same more slowly.
+	shrink_program = link_program(SHRINK_FRAGMENT_SRC);
+	if (shrink_program != 0) {
+		glUseProgram(shrink_program);
+		glUniform1i(glGetUniformLocation(shrink_program, "u_texture"), 0);
+		u_shrink_crop = glGetUniformLocation(shrink_program, "u_screenCrop");
+		u_shrink_weight_x = glGetUniformLocation(shrink_program, "u_weightX");
+		u_shrink_weight_y = glGetUniformLocation(shrink_program, "u_weightY");
+	}
 
 	if (!depth_sync_failed) {
 		delayed_upsample_program = link_program(UPSAMPLE_FRAGMENT_SRC,
@@ -1375,6 +1549,9 @@ void NightfallXrRenderer::stop_stream() {
 			if (warp_fbo) glDeleteFramebuffers(1, &warp_fbo);
 			if (crop_sample_fbo) glDeleteFramebuffers(1, &crop_sample_fbo);
 			if (crop_sample_texture) glDeleteTextures(1, &crop_sample_texture);
+			if (shrink_texture) glDeleteTextures(1, &shrink_texture);
+			if (shrink_fbo) glDeleteFramebuffers(1, &shrink_fbo);
+			if (shrink_program) glDeleteProgram(shrink_program);
 			if (crop_sample_pbos[0] || crop_sample_pbos[1]) glDeleteBuffers(CROP_SAMPLE_PBO_COUNT, crop_sample_pbos);
 			if (ambient_sample_fbo) glDeleteFramebuffers(1, &ambient_sample_fbo);
 			if (upsample_fbo) glDeleteFramebuffers(1, &upsample_fbo);
@@ -1437,6 +1614,8 @@ void NightfallXrRenderer::stop_stream() {
 		crop_sample_next_pbo = 0;
 		crop_sample_pbos[0] = crop_sample_pbos[1] = 0;
 		crop_sample_fbo = crop_sample_texture = 0;
+		shrink_texture = shrink_fbo = shrink_program = 0;
+		shrink_failed = false;
 		ambient_sample_texture = upsample_texture = offset_texture = hdr_lut_texture = overlay_texture = 0;
 		std::memset(depth_sync_textures, 0, sizeof(depth_sync_textures));
 		warp_program = picture_warp_program = hdr_warp_program = 0;
@@ -1515,6 +1694,110 @@ PackedByteArray NightfallXrRenderer::consume_crop_sample() {
 	crop_sample_result_ready = false;
 	return result;
 }
+
+#ifdef NIGHTFALL_DEBUG
+void NightfallXrRenderer::request_debug_capture(const Array &p_specs) {
+	std::lock_guard<std::mutex> lock(debug_capture_mutex);
+	debug_capture_wanted.clear();
+	debug_capture_done.clear();
+	for (int i = 0; i < p_specs.size(); i++) {
+		const PackedFloat32Array values = p_specs[i];
+		if (values.size() != 10 || values[1] < 1 || values[2] < 1 || values[1] > 8192 || values[2] > 8192) continue;
+		DebugCapture capture;
+		memcpy(capture.spec, values.ptr(), sizeof(capture.spec));
+		debug_capture_wanted.push_back(std::move(capture));
+	}
+}
+
+Array NightfallXrRenderer::consume_debug_capture() {
+	std::lock_guard<std::mutex> lock(debug_capture_mutex);
+	Array result;
+	for (const DebugCapture &capture : debug_capture_done) {
+		PackedByteArray pixels;
+		pixels.resize(static_cast<int64_t>(capture.pixels.size()));
+		if (!capture.pixels.empty()) memcpy(pixels.ptrw(), capture.pixels.data(), capture.pixels.size());
+		result.push_back(pixels);
+	}
+	debug_capture_done.clear();
+	return result;
+}
+
+// Called twice a frame: before the swapchain is drawn, for the off-screen
+// kinds, then with it still bound to warp_fbo.
+void NightfallXrRenderer::run_debug_captures(uint32_t p_oes_texture_id, uint32_t p_depth_texture_id, bool p_swapchain) {
+	if (!p_swapchain) {
+		std::lock_guard<std::mutex> lock(debug_capture_mutex);
+		debug_capture_active = std::move(debug_capture_wanted);
+		debug_capture_wanted.clear();
+	}
+	if (debug_capture_active.empty()) return;
+	for (DebugCapture &capture : debug_capture_active) {
+		const float *spec = capture.spec;
+		const int kind = (int)spec[0];
+		if ((kind == 2) != p_swapchain) continue;
+		int width = (int)spec[1], height = (int)spec[2];
+		if (kind == 2) {
+			width = std::min(width, video_width);
+			height = std::min(height, video_height);
+			capture.pixels.resize((size_t)width * height * 4);
+			glReadBuffer(GL_COLOR_ATTACHMENT0);
+			glReadPixels((one_picture ? 0 : (int)spec[8]) * output_width + BEZEL_RESERVE, BEZEL_RESERVE, width, height,
+					GL_RGBA, GL_UNSIGNED_BYTE, capture.pixels.data());
+			continue;
+		}
+		capture.pixels.resize((size_t)width * height * 4);
+		GLuint target = 0, fbo = 0;
+		glActiveTexture(GL_TEXTURE0);
+		glGenTextures(1, &target);
+		glBindTexture(GL_TEXTURE_2D, target);
+		glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+		glGenFramebuffers(1, &fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+		glViewport(0, 0, width, height);
+		glBindTexture(GL_TEXTURE_EXTERNAL_OES, p_oes_texture_id);
+		if (kind == 0) {
+			glUseProgram(depth_sync_copy_program);
+			glUniformMatrix4fv(u_depth_sync_copy_matrix, 1, GL_FALSE, pending_tex_matrix);
+		} else {
+			const WarpUniforms &u = warp_uniforms;
+			float matrix[16];
+			crop_tex_matrix(pending_tex_matrix, spec + 3, matrix);
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, p_depth_texture_id);
+			glUseProgram(warp_program);
+			glUniformMatrix4fv(u.texmatrix, 1, GL_FALSE, matrix);
+			glUniform2f(u.source_size, std::round(video_width * spec[5]), std::round(video_height * spec[6]));
+			glUniform2f(u.shown, 0, 0);
+			glUniform4f(u.screen_crop, 0, 0, 1, 1);
+			glUniform4f(u.screen_key, 0, 0, 0, 0);
+			glUniform1i(u.stereo_mode, (int)spec[7]);
+			glUniform1f(u.eye_index, spec[8]);
+			glUniform1f(u.disparity, spec[9]);
+			glUniform1f(u.convergence, -1.0f);
+			glUniform1i(u.depth_process_stage, spec[9] != 0.0f ? 1 : 0);
+			glUniform1f(u.occlusion, 0);
+			glUniform1f(u.debug_solid, 0);
+		}
+		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
+		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA + 2);
+		glEnableVertexAttribArray(0);
+		glEnableVertexAttribArray(1);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, capture.pixels.data());
+		glDeleteFramebuffers(1, &fbo);
+		glDeleteTextures(1, &target);
+	}
+	if (p_swapchain) {
+		XR_LOG("Debug capture: %d pictures, GL error 0x%x, texture matrix %.6f %.6f %.6f %.6f + %.6f %.6f",
+				(int)debug_capture_active.size(), glGetError(), pending_tex_matrix[0], pending_tex_matrix[1],
+				pending_tex_matrix[4], pending_tex_matrix[5], pending_tex_matrix[12], pending_tex_matrix[13]);
+		std::lock_guard<std::mutex> lock(debug_capture_mutex);
+		debug_capture_done = std::move(debug_capture_active);
+		debug_capture_active.clear();
+	}
+}
+#endif
 
 bool NightfallXrRenderer::is_started() const {
 	return swapchain != XR_NULL_HANDLE;
@@ -1997,6 +2280,8 @@ bool NightfallXrRenderer::issue_crop_sample(uint32_t texture, const float *matri
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(is_2d ? GL_TEXTURE_2D : GL_TEXTURE_EXTERNAL_OES, texture);
 	glUniformMatrix4fv(u.texmatrix, 1, GL_FALSE, matrix);
+	glUniform2f(u.source_size, (float)video_width, (float)video_height);
+	glUniform2f(u.shown, 0, 0);
 	glUniform4f(u.screen_crop, 0, 0, 1, 1);
 	glUniform4f(u.screen_key, 0, 0, 0, 0);
 	glUniform1i(u.stereo_mode, pending_stereo_mode == 1 || pending_stereo_mode == 2 ? pending_stereo_mode : 0);
@@ -2150,6 +2435,10 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 			crop_sample_requested.store(true, std::memory_order_release);
 		glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
 	}
+#ifdef NIGHTFALL_DEBUG
+	run_debug_captures(p_oes_texture_id, p_depth_texture_id, false);
+	glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
+#endif
 	bool use_hdr = pending_color_transfer_type == 1 || pending_color_transfer_type == 2;
 	bool use_picture = std::fabs(pending_brightness) > 0.0001f ||
 			std::fabs(pending_contrast - 1.0f) > 0.0001f ||
@@ -2220,6 +2509,12 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 	glUniform1f(uniforms.disp_texels, p_separation * upsample_width);
 	glUniform1f(uniforms.low_res_width, (float)upsample_width);
 	glUniform1f(uniforms.frame_width, (float)video_width);
+	glUniform2f(uniforms.source_size, (float)video_width, (float)video_height);
+	// draw_shrunk() averages a plain 2D desktop. sampleSource() could do it for
+	// HDR, stereo, depth, CRT and picture controls too, but costs 4 ms or more a
+	// frame at 1440p on a Quest 3, so those aren't averaged yet.
+	glUniform2f(uniforms.shown, 0, 0);
+	glUniform1f(uniforms.shrink_window, pending_shrink_window);
 	glUniform1i(uniforms.stereo_mode, pending_stereo_mode);
 	glUniform4fv(uniforms.screen_crop, 1, display_crop);
 	glUniform4f(uniforms.screen_key, display_key.r, display_key.g, display_key.b, display_key.a);
@@ -2235,13 +2530,22 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 	// A retained 2D colour/depth-sync frame has its own identity. Do not
 	// mislabel it with the live external texture's most recent PTS.
 	const int64_t sampled_pts = trace_native_frame(6, source_is_2d ? 0 : -1);
-	for (int eye = 0; eye < 2; eye++) {
+	// Without stereo or depth both eyes get the same picture: draw it once and
+	// show both the left half.
+	one_picture = pending_stereo_mode == 0 && !p_occluding && (p_depth_process_stage == 0 || p_separation == 0.0f);
+	const int pictures = one_picture ? 1 : 2;
+	const bool shrunk = one_picture && !source_is_2d && !use_hdr && !use_picture && !use_crt && !debug_solid_color &&
+			display_key.a <= 0.0f && draw_shrunk(source_texture_id, source_matrix, display_crop);
+	for (int eye = 0; eye < (shrunk ? 0 : pictures); eye++) {
 		glViewport(eye * output_width + BEZEL_RESERVE, BEZEL_RESERVE, video_width, video_height);
 		float disparity = (eye == 0) ? p_separation : -p_separation;
 		glUniform1f(uniforms.disparity, disparity);
 		glUniform1f(uniforms.eye_index, (float)eye);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}
+#ifdef NIGHTFALL_DEBUG
+	run_debug_captures(p_oes_texture_id, p_depth_texture_id, true);
+#endif
 	const GLuint overlay_draw_texture = overlay_source_texture != 0 ? overlay_source_texture
 			: (overlay_has_content ? overlay_texture : 0);
 	if (overlay_visible && overlay_draw_texture != 0) {
@@ -2264,7 +2568,7 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 		const int message_w = std::max(1, (int)(video_width * 0.55f));
 		const int message_pixels = overlay_message_height.load(std::memory_order_relaxed);
 		const int message_h = std::max(1, (int)(message_w * (float)message_pixels / 1100.0f));
-		for (int eye = 0; eye < 2; eye++) {
+		for (int eye = 0; eye < pictures; eye++) {
 			// The shared atlas is flipped before upload. Keep stats top-left;
 			// draw its notification strip at the centre of the same eye image.
 			overlay_region(region, 0.0f, 448.0f / OVERLAY_HEIGHT, 768.0f / OVERLAY_WIDTH, 512.0f / OVERLAY_HEIGHT);
@@ -2579,7 +2883,7 @@ uint64_t NightfallXrRenderer::_get_composition_layer(int32_t p_index) {
 	if (p_index < 2) {
 		int eye = p_index;
 		eye_last_queried_frame[eye] = layer_frame_counter;
-		int half = pending_eye_swap ? (1 - eye) : eye;
+		int half = one_picture ? 0 : (pending_eye_swap ? (1 - eye) : eye);
 
 		XrSwapchainSubImage sub_image{};
 		sub_image.swapchain = swapchain;
@@ -2718,6 +3022,9 @@ void NightfallXrRenderer::set_secondary_screens(Array p_screens) {
 		screen.upper = d.get("upper", 0.0f);
 		screen.lower = d.get("lower", 0.0f);
 		screen.sort_order = d.get("sort_order", 1);
+		const Vector2 on_panel = d.get("shown", Vector2());
+		screen.shown[0] = on_panel.x;
+		screen.shown[1] = on_panel.y;
 		Vector2i pixels = d.get("pixels", Vector2i());
 		PackedFloat32Array crop = d.get("crop", PackedFloat32Array());
 		PackedFloat32Array shown = d.get("display_crop", PackedFloat32Array());
@@ -2775,6 +3082,7 @@ bool NightfallXrRenderer::apply_pending_secondaries() {
 				SecondaryScreen &screen = secondaries[i];
 				memcpy(screen.crop, wanted[i].crop, sizeof(screen.crop));
 				memcpy(screen.display_crop, wanted[i].display_crop, sizeof(screen.display_crop));
+				memcpy(screen.shown, wanted[i].shown, sizeof(screen.shown));
 				screen.transform = wanted[i].transform;
 				screen.width = wanted[i].width;
 				screen.height = wanted[i].height;
@@ -2966,6 +3274,9 @@ void NightfallXrRenderer::render_secondary_screens(uint32_t p_oes_texture_id, co
 		glUniform4f(uniforms.screen_key, display_key.r, display_key.g, display_key.b, display_key.a);
 		glUniformMatrix4fv(uniforms.texmatrix, 1, GL_FALSE, matrix);
 		glUniform1f(uniforms.frame_width, (float)screen.pixel_width);
+		glUniform2f(uniforms.source_size, (float)screen.pixel_width, (float)screen.pixel_height);
+		glUniform2f(uniforms.shown, 0, 0); // As for the primary: too slow per screen.
+		glUniform1f(uniforms.shrink_window, pending_shrink_window);
 		const int out_w = screen.pixel_width + 16, out_h = screen.pixel_height + 16;
 		if (pending_bezel_enabled) {
 			glViewport(0, 0, out_w, out_h);
@@ -3107,6 +3418,75 @@ float NightfallXrRenderer::get_warp_gpu_ms() {
 	// the reference, not required for the double-wide-swapchain fps win);
 	// main.gd's existing stats overlay already measures app fps.
 	return 0.0f;
+}
+
+// Draws the left half of the swapchain image through SHRINK_FRAGMENT_SRC. The
+// caller has bound warp_fbo and the vertices. False, with nothing drawn and the
+// caller's program and texture bound again, when the screen isn't being shrunk
+// or this path can't be used.
+bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_matrix, const float *p_crop) {
+	if (shrink_failed || shrink_program == 0 || depth_sync_copy_program == 0 || !srgb_write_control ||
+			swapchain_format != GL_SRGB8_ALPHA8 || pending_shown[0] <= 0.0f || pending_shown[1] <= 0.0f ||
+			std::fmax(video_width * p_crop[2] / pending_shown[0], video_height * p_crop[3] / pending_shown[1]) < 1.01f) {
+		return false;
+	}
+	GLint caller_program = 0;
+	glGetIntegerv(GL_CURRENT_PROGRAM, &caller_program);
+	glActiveTexture(GL_TEXTURE0);
+	if (shrink_texture == 0) {
+		glGenTextures(1, &shrink_texture);
+		glBindTexture(GL_TEXTURE_2D, shrink_texture);
+		glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, video_width, video_height);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glGenFramebuffers(1, &shrink_fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, shrink_fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shrink_texture, 0);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+			XR_LOGE("Shrink copy unavailable; using the one-pass filter");
+			shrink_failed = true;
+			glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
+			glBindTexture(GL_TEXTURE_2D, 0);
+			return false;
+		}
+	}
+	// The decoder's encoded colour goes in as it is: sRGB writes are off here.
+	glBindFramebuffer(GL_FRAMEBUFFER, shrink_fbo);
+	const GLenum colour = GL_COLOR_ATTACHMENT0;
+	glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
+	glViewport(0, 0, video_width, video_height);
+	glUseProgram(depth_sync_copy_program);
+	glUniformMatrix4fv(u_depth_sync_copy_matrix, 1, GL_FALSE, p_matrix);
+	glBindTexture(GL_TEXTURE_EXTERNAL_OES, p_oes_texture_id);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	float x[3], y[3];
+	shrink_weights(video_width * p_crop[2], pending_shown[0], pending_shrink_window, x);
+	shrink_weights(video_height * p_crop[3], pending_shown[1], pending_shrink_window, y);
+	glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
+	glViewport(BEZEL_RESERVE, BEZEL_RESERVE, video_width, video_height);
+	glUseProgram(shrink_program);
+	glUniform4fv(u_shrink_crop, 1, p_crop);
+	glUniform3fv(u_shrink_weight_x, 1, x);
+	glUniform3fv(u_shrink_weight_y, 1, y);
+	glBindTexture(GL_TEXTURE_2D, shrink_texture);
+	glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glUseProgram(caller_program);
+	return true;
+}
+
+void NightfallXrRenderer::set_shrink_window(float p_window) {
+	pending_shrink_window = std::fmin(std::fmax(p_window, 1.0f), 4.0f);
+}
+
+void NightfallXrRenderer::set_shown_size(const Vector2 &p_panel_pixels) {
+	pending_shown[0] = p_panel_pixels.x;
+	pending_shown[1] = p_panel_pixels.y;
 }
 
 void NightfallXrRenderer::set_crt_mode(int p_mode) {

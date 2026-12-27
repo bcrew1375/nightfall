@@ -6,6 +6,7 @@ func _init() -> void:
 	_test_plan()
 	_test_monitors_from_layout()
 	_test_page_text()
+	_test_stream_size()
 	_test_persistence()
 	print("All start_screen tests passed")
 	quit()
@@ -61,6 +62,22 @@ func _test_monitors_from_layout() -> void:
 	known = StartScreen.monitors_from_layout(unplaced, before)
 	assert(not known[0].primary and not known[1].primary, "Two remembered main monitors are no answer either")
 	assert(StartScreen.main_label(known) == "\\\\.\\DISPLAY1", "The host's first is still the fallback")
+
+func _test_stream_size() -> void:
+	var sizes := [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+	var host := HostSettings.new()
+	assert(Page.picks_stream_size(host), "A PC that reports no monitors: the user picks")
+	assert(Page.open_button_text(host, sizes).ends_with("1920 × 1080"), "The start page names the size")
+	host.resolution_idx = 2
+	assert(Page.open_button_text(host, sizes).ends_with("2560 × 1440"))
+	host.start_screen = StartScreen.VIRTUAL
+	assert(not Page.open_button_text(host, sizes).contains("×"), "A virtual monitor has its own size")
+	host.start_screen = StartScreen.AS_LAST_TIME
+	host.known_monitors = KNOWN
+	assert(not Page.picks_stream_size(host) and not Page.open_button_text(host, sizes).contains("×"))
+	host.known_monitors = []
+	host.is_polaris_host = true
+	assert(not Page.picks_stream_size(host), "A PC that reports its size sets its own")
 
 func _test_page_text() -> void:
 	var list := Page.choices([])

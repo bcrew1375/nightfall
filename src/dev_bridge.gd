@@ -161,6 +161,8 @@ func handle(request: Dictionary) -> Dictionary:
 			return pose(str(request.get("node", "head")), request)
 		"screenshot":
 			return await screenshot(str(request.get("viewport", "ui")), int(request.get("max_width", 1280)))
+		"native_capture":
+			return await native_capture(request.get("specs", []))
 		"log":
 			return {"ok": true, "lines": log_tail(int(request.get("lines", 100)))}
 	return {"ok": false, "error": "unknown cmd; try ping, ui, press, select, set_text, state, eval, wait, pose, screenshot, log"}
@@ -491,6 +493,24 @@ func pose(which: String, request: Dictionary) -> Dictionary:
 	if rotation is Array and rotation.size() == 3:
 		node.global_rotation_degrees = Vector3(rotation[0], rotation[1], rotation[2])
 	return {"ok": true, "position": _vec(node.global_position), "rotation_deg": _vec(node.global_rotation_degrees)}
+
+## Full-size pictures from the native renderer, all of one decoded frame (see
+## request_debug_capture() in fast_xr_renderer.h). Zlib-compressed RGBA.
+func native_capture(specs: Array) -> Dictionary:
+	var manager = main.get("native_xr_renderer")
+	var renderer = manager.renderer if manager != null else null
+	if renderer == null or not manager.active or not renderer.has_method("request_debug_capture"):
+		return {"ok": false, "error": "needs a debug build streaming through the native renderer"}
+	manager._force_redraw = true # a still desktop may send nothing new
+	renderer.request_debug_capture(specs.map(func(spec): return PackedFloat32Array(spec)))
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		var pictures: Array = renderer.consume_debug_capture()
+		if not pictures.is_empty():
+			return {"ok": true, "pictures": pictures.map(func(raw: PackedByteArray):
+				return Marshalls.raw_to_base64(raw.compress(FileAccess.COMPRESSION_DEFLATE)))}
+	return {"ok": false, "error": "no new frame drawn; is the app in front and the picture changing?"}
 
 func screenshot(which: String, max_width: int) -> Dictionary:
 	var viewport: Viewport = null

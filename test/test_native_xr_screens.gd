@@ -105,10 +105,18 @@ func _test_screen_part() -> void:
 	assert(part.pixels == Vector2i(2560, 1440))
 	var crop: PackedFloat32Array = part.crop
 	assert(crop.size() == 4)
-	assert(_close(crop[0], 0.5 + 0.5 / 5120.0))
-	assert(_close(crop[1], 0.5 + 0.5 / 2880.0))
-	assert(_close(crop[2], 0.5 - 1.0 / 5120.0))
-	assert(_close(crop[3], 0.5 - 1.0 / 2880.0))
+	for i in 4: assert(_close(crop[i], 0.5), "A 1:1 screen must sample its own pixels exactly")
+	var depth: PackedFloat32Array = native.depth_capture_crop(crop, Vector2i(5120, 2880))
+	assert(_close(depth[0], 0.5 + 0.5 / 5120.0))
+	assert(_close(depth[1], 0.5 + 0.5 / 2880.0))
+	assert(_close(depth[2], 0.5 - 1.0 / 5120.0))
+	assert(_close(depth[3], 0.5 - 1.0 / 2880.0))
+	assert(native.depth_capture_crop(PackedFloat32Array(), Vector2i(5120, 2880)).is_empty())
+
+	# A 2.24 m screen 1.97 m away spans about 1630 of a Quest 3's pixels, so 2560 get averaged.
+	var shown: Vector2 = native.panel_pixels(Vector2(2.24, 1.26), 1.97, 25.0)
+	assert(absf(shown.x - 1629.0) < 2.0 and absf(shown.y - 916.0) < 2.0, str(shown))
+	assert(is_equal_approx(native.panel_pixels(Vector2(2.24, 1.26), 0.985, 25.0).x, shown.x * 2.0), "Twice as near, twice the pixels")
 
 	# A decoded frame smaller than the planned one scales each screen's pixels with it.
 	main.media = Vector2i(2560, 1440)

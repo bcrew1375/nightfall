@@ -329,7 +329,16 @@ func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
 	var others := []
 	for screen in [primary] + screens:
 		others.append({"centre": controller.screen_centre(screen), "half": Vector2(screen.mesh_size) * 0.5})
-	assert(beside != null and ScreenPlacementController._drop_free(beside, Vector3(size.x, size.y, 0) * 0.5, others), "A drop on a screen goes beside it instead")
+	assert(beside != null and ScreenPlacementController._drop_free(beside, Vector3(size.x, size.y, 0) * 0.5, others, r), "A drop on a screen goes beside it instead")
+	var seam := [{"centre": Vector3(PI * r - 0.5, 0, 0), "half": Vector2(0.5, 0.5)}]
+	var edge := Vector3(-PI * r + 0.5, 0, 0)
+	assert(ScreenPlacementController._drop_free(edge, Vector3.ONE * 0.5, seam, r))
+	assert(not ScreenPlacementController._drop_free(edge - Vector3.RIGHT * 0.01, Vector3.ONE * 0.5, seam, r))
+	for side in [-1.0, 1.0]:
+		var pole := Grid.cap_y(Grid.MAX_LATITUDE, 1.0, r, 0.0)
+		var pole_world := controller.anchor() * controller.from_grid(Vector3(0, side * pole, 0)).origin
+		var capped = controller.drop_centre(viewer, pole_world, size)
+		assert(capped != null and is_equal_approx(capped.y, side * (pole - size.y * 0.5)))
 	var drop_outline := controller.surface_preview(dropped, size)
 	controller.place_dropped(screens[1], dropped)
 	assert(drop_outline.screen.is_equal_approx(screens[1].global_transform), "The outline is where the drop puts the screen")

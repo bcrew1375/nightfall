@@ -1180,7 +1180,7 @@ func drop_preview(source: VRScreen, id: StringName, point: Vector3, from: Vector
 	var model: VRScreen = source if single else main.primary_screen
 	var spot := _drop_spot(point, from, model.mesh_size, source if single else null)
 	if spot.is_empty(): return {}
-	if spot.has("centre"): return main.placement_grid.surface_preview(spot.centre, model.mesh_size)
+	if spot.has("centre"): return main.placement_grid.surface_preview(spot.centre, model.mesh_size, model.curvature)
 	var anchor: Vector2i = main.primary_screen.grid_pos
 	if anchor == Vector2i(-1, -1): anchor = Vector2i(3, 1)
 	return main.placement_grid.preview(main.grid_cell_transform(spot.cell.x, spot.cell.y, anchor.x, anchor.y), model.mesh_size, model.curvature)

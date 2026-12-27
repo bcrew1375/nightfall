@@ -22,7 +22,12 @@ class Comp extends Stub:
 	var in_use := true
 	var updates := 0
 	func update_cylinder_params(): updates += 1
+class Screen extends VRScreen:
+	func _ready(): pass
+	func apply_curvature(): pass
 class Owner extends Node3D:
+	var placement_grid: ScreenPlacementController
+	var xr_camera: Node3D
 	var screens: Array[VRScreen] = []
 	var primary_screen: VRScreen
 	var browser_prototype := Browser.new()
@@ -41,7 +46,7 @@ class Owner extends Node3D:
 	func grid_cell_transform(gx, gy, _anchor_x, _anchor_y) -> Transform3D:
 		return Transform3D(Basis(), Vector3(gx, gy, -2))
 	func add_screen(id):
-		var screen := VRScreen.new()
+		var screen := Screen.new()
 		screen.monitor_id = id
 		screens.append(screen)
 		return screen
@@ -118,6 +123,43 @@ func run():
 	placer._place_dropped_screen(detached,{"cell": Vector2i(1,0)})
 	assert(detached.transform.origin == Vector3(1,0,-2) and detached.grid_pos == Vector2i(1,0))
 	assert(owner.comp.updates == updates + 1, "Placing a dropped screen must refresh its layer geometry")
+	for panel in [target, detached]:
+		var bar := MeshInstance3D.new()
+		bar.name = "ScreenGrabBar"
+		panel.add_child(bar)
+		bar.owner = panel
+		bar.unique_name_in_owner = true
+		owner.add_child(panel)
+	owner.settings.placement_grid_shape = ScreenPlacementGrid.Shape.SPHERE
+	owner.placement_grid = ScreenPlacementController.new(owner)
+	target.mesh_size = Vector2(2, 1)
+	detached.mesh_size = Vector2(1, 1)
+	var r := owner.placement_grid.radius()
+	var viewer := owner.placement_grid.anchor() * Vector3(0, 0, r)
+	var aim := owner.placement_grid.anchor() * owner.placement_grid.from_grid(Vector3(2, 1, 0)).origin
+	for curve in [0, 2]:
+		target.curvature = 2 - curve
+		detached.curvature = curve
+		var outline := placer.drop_preview(detached, first.id, aim, viewer)
+		assert(await placer.move_content_tab(detached, first.id, null, aim, viewer))
+		assert(outline.screen.is_equal_approx(detached.global_transform) and outline.size == detached.mesh_size)
+		assert((outline.kind == &"sphere") == detached.on_sphere())
+		assert(is_equal_approx(outline.radius, detached.sphere_r() if detached.on_sphere() else r * 100.0))
+		var split := placer.drop_preview(target, target.content_tabs.selected_id, aim, viewer)
+		assert(split.size == target.mesh_size and (split.kind == &"sphere") == (target.curvature == 2))
+	# A footprint covering the whole grid leaves no alternative beside the primary.
+	var saved := owner.state_manager.calls
+	var pose := detached.global_transform
+	detached.mesh_size = Vector2(20, 100)
+	assert(placer.drop_preview(detached, first.id, aim, viewer).is_empty())
+	assert(not await placer.move_content_tab(detached, first.id, null, aim, viewer))
+	assert(detached.global_transform == pose and detached.content_tabs.selected() == first)
+	placer.begin_screen_placement({"kind": &"virtual", "size": Vector2i(1920, 1080)})
+	assert(placer.placement_preview(aim, viewer).is_empty())
+	assert(not await placer.commit_screen_placement(aim, viewer))
+	assert(placer.placement_active() and placer._pending_placements.is_empty())
+	placer.cancel_screen_placement()
+	assert(owner.screens.size() == 2 and owner.state_manager.calls == saved)
 	while owner.screens.size() < 4: owner.add_screen(&"unused")
 	assert(not sources.can_move_content_tab(target,target.content_tabs.selected_id), "A fifth visible screen is forbidden")
 	# + Add > screen: the outline is the primary's height at the new screen's aspect.

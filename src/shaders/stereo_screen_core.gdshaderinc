@@ -29,7 +29,10 @@ uniform vec4 screen_key = vec4(0.0);
 
 
 uniform vec4 uv_region = vec4(0.0, 0.0, 1.0, 1.0);
-uniform vec2 tile_inset = vec2(0.002);
+varying flat int stream_view;
+void vertex() { stream_view = int(VIEW_INDEX); }
+bool stream_left_eye() { return stream_view == 0; }
+#include "res://src/shaders/stream_sampling.gdshaderinc"
 
 // See yuv_display_core.gdshaderinc for why this code is compiled only into
 // the opt-in adjusted variant. Applied to real-video branches, not debug.
@@ -49,38 +52,9 @@ vec3 apply_picture(vec3 c) {
 #endif
 
 vec3 yuv_to_rgb(vec2 uv) {
-	float y_raw = texture(tex_y, uv).r;
-	float u_raw = 0.5;
-	float v_raw = 0.5;
-
-	if (yuv_mode == 1) {
-		ivec2 tex_size = textureSize(tex_u, 0);
-		int cx = int(uv.x * float(tex_size.x / 2));
-		int cy = int(uv.y * float(tex_size.y));
-		cx = clamp(cx, 0, tex_size.x / 2 - 1);
-		cy = clamp(cy, 0, tex_size.y - 1);
-		u_raw = texelFetch(tex_u, ivec2(cx * 2, cy), 0).r;
-		v_raw = texelFetch(tex_u, ivec2(cx * 2 + 1, cy), 0).r;
-	} else if (yuv_mode == 2) {
-		vec2 uv_val = texture(tex_u, uv).rg;
-		u_raw = uv_val.r;
-		v_raw = uv_val.g;
-	} else if (yuv_mode == 3) {
-		u_raw = texture(tex_u, uv).r;
-		v_raw = texture(tex_v, uv).r;
-	}
-
-	float y, u, v;
-
-	if (color_range == 0) {
-		y = (y_raw - 16.0/255.0) * (255.0/219.0);
-		u = (u_raw - 128.0/255.0) * (255.0/224.0);
-		v = (v_raw - 128.0/255.0) * (255.0/224.0);
-	} else {
-		y = y_raw;
-		u = u_raw - 0.5;
-		v = v_raw - 0.5;
-	}
+	if (color_matrix_type == 3) return texture(tex_y, uv).rgb;
+	vec3 yuv = stream_yuv(uv);
+	float y = yuv.x, u = yuv.y, v = yuv.z;
 
 	vec3 rgb = vec3(0.0);
 
@@ -103,16 +77,6 @@ vec3 yuv_to_rgb(vec2 uv) {
 
 vec3 srgb_to_linear(vec3 c) {
 	return pow(c, vec3(2.2));
-}
-
-vec2 to_frame_uv(vec2 t) {
-	return uv_region.xy + clamp(t, tile_inset, vec2(1.0) - tile_inset) * uv_region.zw;
-}
-
-vec2 clamp_to_region(vec2 f) {
-	vec2 ts = (yuv_mode > 0) ? vec2(textureSize(tex_y, 0)) : vec2(textureSize(main_texture, 0));
-	vec2 guard = 0.5 / ts;
-	return clamp(f, uv_region.xy + guard, uv_region.xy + uv_region.zw - guard);
 }
 
 vec3 sample_stream(vec2 uv) {

@@ -115,6 +115,11 @@ public:
 	// 1 = normal (TV-sized lines), 2 = fine (monitor-sized lines). SDR only;
 	// HDR streams draw as usual.
 	void set_crt_mode(int p_mode);
+	// The headset panel pixels the primary screen spans, so a screen with more
+	// pixels than that is averaged down instead of losing some. (0, 0): never.
+	void set_shown_size(const Vector2 &p_panel_pixels);
+	// How crisp the averaging is: 1.6 is soft, 3 crisp.
+	void set_shrink_window(float p_window);
 	Array consume_reference_space_changes();
 	static void track_reference_space_event(const void *p_event);
 	static void clear_reference_space_changes();
@@ -174,6 +179,16 @@ public:
 	PackedByteArray consume_crop_sample();
 	void request_ambient_sample();
 	PackedByteArray consume_ambient_sample();
+	// Debug builds only: reads back full-size pictures of the next decoded
+	// frame, for test/quest_native_fidelity.py. Stalls that frame. Each spec is
+	// [kind, width, height, crop x, y, w, h, stereo mode, eye, disparity]:
+	//   0  the decoded frame, copied without the warp shader
+	//   1  the SDR warp shader drawn off-screen with these settings; depth is
+	//      used only to push every sample sideways by the disparity or more
+	//   2  one eye as drawn into the swapchain, before the statistics overlay
+	// Results are RGBA rows from the bottom, in the same order.
+	void request_debug_capture(const Array &p_specs);
+	Array consume_debug_capture();
 
 	// Debug: force the warp shader to output solid magenta instead of
 	// sampling the OES texture, to isolate "can the composition-layer
@@ -344,6 +359,9 @@ private:
 		GLint disp_texels = -1;
 		GLint low_res_width = -1;
 		GLint frame_width = -1;
+		GLint source_size = -1;
+		GLint shown = -1;
+		GLint shrink_window = -1;
 		GLint debug_solid = -1;
 		GLint screen_crop = -1;
 		GLint screen_key = -1;
@@ -492,6 +510,17 @@ private:
 	uint64_t pending_oes_fence = 0;
 	std::vector<uint64_t> superseded_oes_fences;
 	float pending_tex_matrix[16]{};
+#ifdef NIGHTFALL_DEBUG
+	struct DebugCapture {
+		float spec[10]{};
+		std::vector<uint8_t> pixels;
+	};
+	std::mutex debug_capture_mutex;
+	std::vector<DebugCapture> debug_capture_wanted;
+	std::vector<DebugCapture> debug_capture_done;
+	std::vector<DebugCapture> debug_capture_active; // render thread only
+	void run_debug_captures(uint32_t p_oes_texture_id, uint32_t p_depth_texture_id, bool p_swapchain);
+#endif
 	float pending_distance = 3.0f;
 	float pending_quad_width = 3.0f;
 	bool pending_head_locked = false;
@@ -523,6 +552,15 @@ private:
 	int pending_sort_order = 1;
 	bool pending_bezel_enabled = true;
 	int pending_crt_mode = 0;
+	float pending_shown[2] = { 0.0f, 0.0f };
+	float pending_shrink_window = 3.0f;
+#ifdef __ANDROID__
+	GLuint shrink_program = 0, shrink_texture = 0, shrink_fbo = 0;
+	GLint u_shrink_crop = -1, u_shrink_weight_x = -1, u_shrink_weight_y = -1;
+	bool shrink_failed = false;
+	bool draw_shrunk(uint32_t p_oes_texture_id, const float *p_matrix, const float *p_crop);
+#endif
+	bool one_picture = false; // render thread only: the last frame drew only the left half
 	// The swapchain reserves room for the bezel on every side, so turning it
 	// on or off never rebuilds it: the video always sits at BEZEL_RESERVE,
 	// and the layer shows the video plus bezel_px() around it.
@@ -613,6 +651,7 @@ private:
 		int pixel_width = 0, pixel_height = 0;
 		float crop[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 		float display_crop[4] = {0, 0, 1, 1};
+		float shown[2] = { 0.0f, 0.0f };
 		Transform3D transform;
 		float width = 1.0f, height = 1.0f;
 		int curvature = 0;

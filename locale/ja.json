@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "PCのモニターと同じ解像度でテキストが最も鮮明になります。",
 	"Extended Bitrate": "ビットレート上限拡張",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "デスクトップとPCVRの上限を2倍にします。高速な通信とデコードが必要です。",
 	"Default Res": "既定の解像度",

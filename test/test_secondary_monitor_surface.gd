@@ -32,6 +32,7 @@ class Renderer extends RefCounted:
 	func set_secondary_screens(value): secondary = value
 class Native extends NativeXrRendererManager:
 	func _layer_geometry(screen: VRScreen) -> Dictionary: return {"id":screen.monitor_id}
+	func shown_size(_screen: VRScreen) -> Vector2: return Vector2(1600, 900)
 
 func screen(owner: Owner, id: StringName, y: int) -> VRScreen:
 	var result := VRScreen.new()
@@ -60,7 +61,7 @@ func _init():
 	native._sync_secondary_screens()
 	assert(native.renderer.secondary.size() == 1)
 	assert(native.renderer.secondary[0].pixels == Vector2i(2560,1440))
-	assert(is_equal_approx(native.renderer.secondary[0].crop[1], 1.0/3.0+0.5/4320.0))
+	assert(is_equal_approx(native.renderer.secondary[0].crop[1], 1.0/3.0), "A 1:1 screen must sample its own pixels exactly")
 	provider.active = true
 	native._sync_secondary_screens()
 	assert(native.renderer.secondary.is_empty(), "An active browser must retain its independent layer")

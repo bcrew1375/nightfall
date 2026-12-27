@@ -63,8 +63,9 @@ only its own part of the frame (`set_primary_crop()`). Every other screen is a
 mono quad or cylinder layer with its own swapchain at that screen's pixel size,
 filled by one draw per decoded frame from the same OES texture
 (`set_secondary_screens()`), using the primary's plain, Picture or HDR program
-with depth and stereo off. The crop is folded into the texture matrix, so no
-shader samples outside its screen. On-device depth captures the primary's part
+with depth and stereo off. The crop is folded into the texture matrix, and the
+warp shaders stay half a texel inside it (`clampToSource()`), so no shader
+filters in another screen or the other eye. On-device depth captures the primary's part
 alone (`TextureUploader.set_native_depth_capture_crop()`); Meteor's host depth
 already covers only the primary.
 
