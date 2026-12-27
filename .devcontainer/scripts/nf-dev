@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+[[ -f "$root/project.godot" && -f "$root/tools/build_support/native_xr_versions.sh" ]] || { echo 'Run nf-dev from the Nightfall repository root.' >&2; exit 1; }
+cd "$root"
+source tools/build_support/native_xr_versions.sh
+jobs=${NIGHTFALL_BUILD_JOBS:-8}
+# Honor the repository's exact build requirements, rather than silently using another SDK.
+check_toolchain() {
+  local version
+  version=$(godot --version)
+  [[ "$version" == "$NIGHTFALL_GODOT_TEMPLATE_VERSION"* ]] || { echo "Unexpected Godot: $version"; return 1; }
+  [[ "$ANDROID_NDK_ROOT" == */"$NIGHTFALL_ANDROID_NDK_VERSION" && -f "$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" ]]
+  [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" && -x "$ANDROID_HOME/build-tools/36.1.0/aapt2" ]]
+  [[ -f "$NIGHTFALL_GODOT_TEMPLATE_DIR/android_source.zip" && -x "$VCPKG_ROOT/vcpkg" ]]
+  java -version; rustc --version; cmake --version | sed -n '1p'; scons --version | sed -n '1,4p'
+  echo "Godot $version | NDK $NIGHTFALL_ANDROID_NDK_VERSION"
+}
+asset_check() {
+  local kind=${1:-debug} missing=0 file
+  local files=(
+    addons/godotopenxrvendors/plugin.gdextension
+    "addons/godotopenxrvendors/.bin/android/$kind/godotopenxr-meta-$kind.aar"
+    "addons/godotopenxrvendors/.bin/android/template_$kind/arm64/libgodotopenxrvendors.so"
+    "addons/nightfall-stream/third_party/pyrowave/lib/android-arm64-v8a/libpyrowave-shared.so"
+    "android/libs/litert-gpu-nightfall-1.4.2.aar"
+    "${NIGHTFALL_ZIPDEPTH_STANDARD_MODEL:-models/zipdepth-wide-512x288-edgepad-gpu.tflite}"
+    models/zipdepth-base-384-standard-packed-conv4-reduceconv-edgepad-gpu.tflite
+    models/zipdepth-base-256-standard-packed-conv4-reduceconv-edgepad-gpu.tflite
+    "${NIGHTFALL_ZIPDEPTH_EDGEPAD_256_CPU_MODEL:-models/zipdepth-base-256-cpu.tflite}"
+    "${NIGHTFALL_ZIPDEPTH_EDGEPAD_384_CPU_MODEL:-models/zipdepth-base-384-cpu.tflite}"
+  )
+  for file in "${files[@]}"; do
+    if [[ ! -s "$file" ]]; then printf 'Missing: %s\n' "$file"; missing=1; fi
+  done
+  if (( missing )); then echo 'See BUILD.md and models/README.md before packaging APKs.'; return 1; fi
+  echo "Required $kind Android assets present."
+}
+runtime_check() {
+  local variant=$1 runtime
+  runtime="${NIGHTFALL_GODOT_ANDROID_RUNTIME:-${NIGHTFALL_NATIVE_XR_CACHE:-$root/.build-cache/native-xr}/templates/$NIGHTFALL_GODOT_TEMPLATE_VERSION/android_${variant}_arm64.so}"
+  if ! nightfall_validate_runtime_build "$root" "$runtime"; then
+    echo "Missing or stale patched runtime: $runtime. Run nf-dev bootstrap first." >&2
+    return 1
+  fi
+}
+build_stream() {
+  local platform=$1 variant=$2 type dir
+  case "$variant" in debug) type=Debug ;; release) type=Release ;; *) return 2 ;; esac
+  dir="$root/addons/nightfall-stream/build/$platform-$variant"
+  (
+    cd addons/nightfall-stream
+    if [[ "$platform" == android ]]; then
+      VCPKG_DEFAULT_TRIPLET=arm64-android cmake --preset android -B "$dir" \
+        -DCMAKE_BUILD_TYPE="$type" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DVCPKG_OVERLAY_TRIPLETS="$root/vcpkg-overlay/triplets"
+    else
+      VCPKG_DEFAULT_TRIPLET=x64-linux cmake --preset linux -B "$dir" \
+        -DCMAKE_BUILD_TYPE="$type" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DNIGHTFALL_PLATFORM=linux -DNIGHTFALL_LOCAL_DEPTH="${NIGHTFALL_LOCAL_DEPTH:-OFF}"
+    fi
+    cmake --build "$dir" --parallel "$jobs"
+  )
+}
+setup() {
+  # Persist debug/ADB keys across image rebuilds. Never touch release signing.
+  mkdir -p "$HOME/.android" "$GRADLE_USER_HOME" "$VCPKG_DEFAULT_BINARY_CACHE"
+  if [[ ! -f "$HOME/.android/debug.keystore" ]]; then
+    keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
+      -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname 'CN=Android Debug,O=Android,C=US' -storetype JKS
+  fi
+  nf-configure-godot
+  check_toolchain
+  asset_check debug || true
+}
+case "${1:-help}" in
+  setup) setup ;;
+  doctor) check_toolchain; asset_check debug || true; asset_check release || true ;;
+  assets) asset_check "${2:-debug}" ;;
+  bootstrap) check_toolchain; shift; bash tools/build_support/bootstrap_native_xr.sh "$@" ;;
+  import) godot --headless --editor --quit --xr-mode off --path "$root" ;;
+  test) bash test/check_gdscript_parse.sh; /usr/bin/python3 tools/verify.py unit; bash test/run_native_unit_tests.sh ;;
+  gdscript-test) bash test/check_gdscript_parse.sh; bash test/run_gdscript_tests.sh ;;
+  native-test) bash test/run_native_unit_tests.sh ;;
+  meteor-test) (cd meteor && cargo test --locked --release --no-default-features) ;;
+  meteor-build) (cd meteor && cargo build --locked --release --no-default-features) ;;
+  stream-android) build_stream android "${2:-release}" ;;
+  stream-linux) build_stream linux "${2:-release}" ;;
+  android-debug)
+    asset_check debug
+    runtime_check debug
+    build_stream android debug
+    # Current .gdextension descriptor selects release even for debug APKs.
+    build_stream android release
+    bash build.sh --debug
+    ;;
+  android-dev)
+    asset_check release
+    runtime_check release
+    [[ -f "${NIGHTFALL_ENV_FILE:-.env}" ]] || { echo 'Release-signed --dev builds require your own .env and keystore.' >&2; exit 1; }
+    build_stream android release
+    bash build.sh --dev
+    ;;
+  editor) export DISPLAY=${DISPLAY:-:99}; exec godot --editor --xr-mode off --rendering-method gl_compatibility --path "$root" ;;
+  help|-h|--help)
+    cat <<'HELP'
+nf-dev setup | doctor | assets [debug|release]
+nf-dev bootstrap [--sources-only|--android-release-only]
+nf-dev import | editor
+nf-dev test | gdscript-test | native-test | meteor-test | meteor-build
+nf-dev stream-android [debug|release] | stream-linux [debug|release]
+nf-dev android-debug | android-dev
+nf-desktop    # optional private noVNC session
+HELP
+    ;;
+  *) echo "Unknown command: $1" >&2; exit 2 ;;
+esac

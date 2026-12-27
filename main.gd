@@ -2555,6 +2555,7 @@ func _process(delta):
 	if welcome_screen: welcome_screen.process_auto_xr(delta)
 	pcvr_test.process_standby(delta)
 	pcvr_handover.process(delta)
+	if is_xr_active and not mouse_captured_by_stream: input_handler.check_xr_mouse_focus()
 	if native_xr_renderer: native_xr_renderer.pacing_policy.update(native_xr_renderer)
 	if ui_visible: ui_controller.process_pcvr_menu(delta)
 	if pcvr_handover.menu_only and not pcvr_handover.blocks_workspace():
@@ -3162,6 +3163,8 @@ func _process_idle_timeout():
 		# the welcome/composition state.
 
 func _notification(what):
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and is_xr_active and input_handler:
+		input_handler.release_mouse_buttons()
 	if DevBridge.wanted() and what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		_log("[PAD-SYSTEM] t=%d application_notification=%d" % [Time.get_ticks_msec(),what])
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

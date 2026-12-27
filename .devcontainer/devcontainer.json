@@ -1,0 +1,41 @@
+{
+  "name": "Nightfall VR (Quest + Meteor)",
+  "build": { "dockerfile": "Dockerfile", "context": "." },
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": true,
+  "init": true,
+  "runArgs": ["--shm-size=2g"],
+  "mounts": [
+    "source=nf-${devcontainerId}-gradle,target=/home/vscode/.gradle,type=volume",
+    "source=nf-${devcontainerId}-android,target=/home/vscode/.android,type=volume",
+    "source=nf-${devcontainerId}-cargo-registry,target=/home/vscode/.cargo/registry,type=volume",
+    "source=nf-${devcontainerId}-cargo-git,target=/home/vscode/.cargo/git,type=volume",
+    "source=nf-${devcontainerId}-vcpkg,target=/home/vscode/.cache/vcpkg/archives,type=volume"
+  ],
+  "postCreateCommand": "nf-dev setup",
+  "forwardPorts": [6080, 47950],
+  "portsAttributes": {
+    "6080": { "label": "Nightfall desktop (private noVNC)", "onAutoForward": "notify" },
+    "47950": { "label": "Nightfall development bridge", "onAutoForward": "silent" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "geequlim.godot-tools",
+        "ms-vscode.cmake-tools",
+        "ms-vscode.cpptools",
+        "rust-lang.rust-analyzer",
+        "vscjava.vscode-java-pack",
+        "ms-python.python",
+        "timonwong.shellcheck"
+      ],
+      "settings": {
+        "godotTools.editorPath.godot4": "/usr/local/bin/godot",
+        "cmake.configureOnOpen": false,
+        "cmake.sourceDirectory": "${workspaceFolder}/addons/nightfall-stream",
+        "rust-analyzer.linkedProjects": ["meteor/Cargo.toml", "extensions/browser-adblock/Cargo.toml"],
+        "python.defaultInterpreterPath": "/usr/bin/python3"
+      }
+    }
+  }
+}

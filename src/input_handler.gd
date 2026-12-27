@@ -7,6 +7,7 @@ var _forwarded_keys: Dictionary = {}
 var _diagnostic_pad_system: Dictionary = {}
 var _clipboard_keys: Dictionary = {}
 var _forwarded_mouse_buttons: Dictionary = {}
+var _xr_mouse_remainder := Vector2.ZERO
 
 func hand_desktop_suspended() -> bool:
 	return Time.get_ticks_msec() - _last_desktop_input_msec < 2000
@@ -57,6 +58,22 @@ func _init(owner: Node3D):
 
 func handle_input(event: InputEvent):
 	if desktop_input_blocked(): return
+	# XR physical pointers don't need desktop capture. Ignore touch-emulated clicks.
+	if main.is_xr_active and event is InputEventMouse and not main.mouse_captured_by_stream:
+		if event.device == InputEvent.DEVICE_ID_EMULATION: return
+		if not _xr_mouse_allowed():
+			release_mouse_buttons()
+			return
+		_last_desktop_input_msec = Time.get_ticks_msec()
+		if event is InputEventMouseMotion:
+			_xr_mouse_remainder += event.relative
+			var delta := Vector2i(_xr_mouse_remainder)
+			_xr_mouse_remainder -= Vector2(delta)
+			if delta != Vector2i.ZERO:
+				main.stream_backend.send_mouse_move_event(delta.x, delta.y)
+		elif event is InputEventMouseButton:
+			send_stream_mouse_button(7 if event.pressed else 8, event.button_index, event.factor)
+		return
 	# Physical desktop input takes priority without disabling hand menu access.
 	if (event is InputEventKey and event.pressed) or event is InputEventMouseMotion or event is InputEventMouseButton:
 		_last_desktop_input_msec = Time.get_ticks_msec()
@@ -102,7 +119,7 @@ func handle_input(event: InputEvent):
 			main.stream_backend.send_mouse_move_event(int(event.relative.x), int(event.relative.y))
 		elif event is InputEventMouseButton:
 			var action = 7 if event.pressed else 8
-			send_stream_mouse_button(action, event.button_index)
+			send_stream_mouse_button(action, event.button_index, event.factor)
 		elif event is InputEventKey:
 			send_stream_key(event.keycode, 3 if event.pressed else 4)
 		elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
@@ -132,19 +149,53 @@ func send_stream_key(code: int, action: int) -> void:
 	elif action == 4: _forwarded_keys.erase(code)
 	main.stream_backend.send_keyboard_event(code, action, 0)
 
-func send_stream_mouse_button(action: int, button: int) -> void:
+func send_stream_mouse_button(action: int, button: int, factor: float = 1.0) -> void:
 	if action == 7 and desktop_input_blocked(): return
+	# Godot wheel events are not Moonlight mouse buttons. Forward only the
+	# press as a scroll delta (120 units per wheel notch).
+	match button:
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
+			if action == 7:
+				var amount := roundi(120.0 * (factor if factor > 0.0 else 1.0))
+				if button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN:
+					main.stream_backend.send_high_res_scroll_event(amount if button == MOUSE_BUTTON_WHEEL_UP else -amount)
+				else:
+					main.stream_backend.send_high_res_hscroll_event(amount if button == MOUSE_BUTTON_WHEEL_RIGHT else -amount)
+			return
+		# Translate Godot button indices to Moonlight's wire values.
+		MOUSE_BUTTON_LEFT: button = 1
+		MOUSE_BUTTON_MIDDLE: button = 2
+		MOUSE_BUTTON_RIGHT: button = 3
+		MOUSE_BUTTON_XBUTTON1: button = 4
+		MOUSE_BUTTON_XBUTTON2: button = 5
+		_: return
 	if action == 7: _forwarded_mouse_buttons[button] = true
-	elif action == 8: _forwarded_mouse_buttons.erase(button)
+	elif action == 8:
+		if main.is_xr_active and not main.mouse_captured_by_stream and not _forwarded_mouse_buttons.has(button): return
+		_forwarded_mouse_buttons.erase(button)
 	main.stream_backend.send_mouse_button_event(action, button)
 
+func _xr_mouse_allowed() -> bool:
+	if not main.is_streaming or main.ui_visible: return false
+	var browser = main.screen_sources.focused_browser()
+	return browser == null or not browser.active
+
+func check_xr_mouse_focus() -> void:
+	if _forwarded_mouse_buttons.is_empty() and _xr_mouse_remainder == Vector2.ZERO: return
+	if not _xr_mouse_allowed(): release_mouse_buttons()
+
+func release_mouse_buttons() -> void:
+	if main.is_streaming and main.stream_backend:
+		for button in _forwarded_mouse_buttons: main.stream_backend.send_mouse_button_event(8, button)
+	_forwarded_mouse_buttons.clear()
+	_xr_mouse_remainder = Vector2.ZERO
+
 func release_host_inputs() -> void:
+	release_mouse_buttons()
 	if main.is_streaming and main.stream_backend:
 		for code in _forwarded_keys: main.stream_backend.send_keyboard_event(code, 4, 0)
-		for button in _forwarded_mouse_buttons: main.stream_backend.send_mouse_button_event(8, button)
 		neutral_host_gamepads()
 	_forwarded_keys.clear()
-	_forwarded_mouse_buttons.clear()
 
 func desktop_input_blocked() -> bool:
 	var handover = main.get("pcvr_handover")
@@ -170,6 +221,7 @@ func reset_gamepads() -> void:
 	gamepads.clear()
 	_forwarded_keys.clear()
 	_forwarded_mouse_buttons.clear()
+	_xr_mouse_remainder = Vector2.ZERO
 
 func neutral_host_gamepads() -> void:
 	if not main.is_streaming or not main.stream_backend: return

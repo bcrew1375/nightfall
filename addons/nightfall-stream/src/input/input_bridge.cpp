@@ -184,16 +184,29 @@ int InputBridge::godot_key_to_vk(int godot_key) {
     case 42: return 0x38;
     case 40: return 0x39;
     case 41: return 0x30;
+    // Shifted punctuation can arrive as a logical keycode, just like ! and @.
+    // Both forms must resolve to the same host key for matching key down/up.
+    case 95: // _
     case 45: return 0xBD;
+    case 43: // +
     case 61: return 0xBB;
+    case 123: // {
     case 91: return 0xDB;
+    case 125: // }
     case 93: return 0xDD;
+    case 124: // |
     case 92: return 0xDC;
+    case 58: // :
     case 59: return 0xBA;
+    case 34: // "
     case 39: return 0xDE;
+    case 60: // <
     case 44: return 0xBC;
+    case 62: // >
     case 46: return 0xBE;
+    case 63: // ?
     case 47: return 0xBF;
+    case 126: // ~
     case 96: return 0xC0;
 
     // Use Godot's named constants rather than copied enum values. The old
