@@ -181,11 +181,12 @@ public class GodotApp extends GodotActivity {
 
 	private int relativeMouseId = -1;
 
-	// Quest clamps local cursor coordinates, but the relative axes keep moving.
-	// Only replace motion in the side-by-side test build, never buttons or scroll.
+	// Quest clamps its hidden local cursor to the window, but the relative axes
+	// keep moving. Controllers place the host cursor without moving the local one,
+	// so motion taken from local coordinates stops partway across the host screen.
+	// Only motion is replaced, never buttons or scroll.
 	private boolean dispatchRelativeMouse(MotionEvent event) {
-		if (!event.isFromSource(InputDevice.SOURCE_MOUSE) || event.getDeviceId() <= 0
-				|| !getPackageName().equals("app.nightfall.quest.inputtest")) return false;
+		if (!event.isFromSource(InputDevice.SOURCE_MOUSE) || event.getDeviceId() <= 0) return false;
 		int action = event.getActionMasked();
 		if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_EXIT)
 			return event.getDeviceId() == relativeMouseId;
