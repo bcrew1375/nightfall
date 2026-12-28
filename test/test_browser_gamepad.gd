@@ -7,7 +7,16 @@ class FakeBrowser extends RefCounted:
 	func gamepad_state(buttons, lt, rt, lx, ly, rx, ry): states.append([buttons, lt, rt, lx, ly, rx, ry])
 	func clear_gamepad(): cleared += 1
 
+class NoBrowser extends RefCounted:
+	func focused_browser(): return null
+
+class FakeBackend extends RefCounted:
+	var arrivals := 0
+	func send_controller_arrival(_slot, _mask, _type, _flags, _capabilities): arrivals += 1
+	func send_multi_controller_event(_slot, _mask, _buttons, _lt, _rt, _lx, _ly, _rx, _ry): pass
+
 class FakeMain extends Node3D:
+	var screen_sources = null
 	var browser_prototype := FakeBrowser.new()
 	var input_handler: InputHandler
 	var stream_backend = null # Any accidental PC send must fail this test.
@@ -19,7 +28,8 @@ class FakeMain extends Node3D:
 	var left_hand = null
 	var right_hand = null
 	var xr_interaction = null
-	func browser_content_active(): return true
+	func browser_content_active(): return browser_prototype.active
+	func _log(_message): pass
 
 func _init():
 	_run.call_deferred()
@@ -48,6 +58,15 @@ func _run():
 	mapper.active = false
 	mapper._process(0.2)
 	assert(owner.browser_prototype.cleared == 2)
+	# No browser tab in focus while a desktop streams: nothing to clear, and the
+	# Quest pad still reaches the host.
+	owner.browser_prototype.active = false
+	owner.screen_sources = NoBrowser.new()
+	owner.stream_backend = FakeBackend.new()
+	owner.is_streaming = true
+	mapper.active = true
+	mapper._process(0.2)
+	assert(owner.stream_backend.arrivals == 1)
 	mapper.free()
 	owner.free()
 	print("All browser gamepad routing tests passed")

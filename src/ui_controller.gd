@@ -2720,6 +2720,7 @@ func screen_distance_label() -> String:
 func open_screen_distance_slider() -> void:
 	clear_tooltip()
 	var start: float = main.workspace_stability.screen_distance()
+	var chosen: float = main.workspace_stability.chosen_distance
 	var touched := [false] # Done without moving the slider mustn't round 2.7 m to 3.
 	var apply := func(value):
 		touched[0] = true
@@ -2729,9 +2730,13 @@ func open_screen_distance_slider() -> void:
 		if not touched[0]: return
 		apply.call(value)
 		main.state_manager.save_state()
+	var cancel := func():
+		if not touched[0]: return
+		apply.call(start)
+		main.workspace_stability.chosen_distance = chosen
 	_settings_popup.open_slider("Screen Distance", clampf(roundf(start), ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE),
 		ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE, 1, " m", apply, commit,
-		func(): if touched[0]: apply.call(start), "Default", func():
+		cancel, "Default", func():
 			touched[0] = true
 			commit.call(WorkspaceStability.RESET_DISTANCE))
 	refresh_ui_buttons()

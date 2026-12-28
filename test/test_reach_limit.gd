@@ -35,7 +35,7 @@ func _init():
 		assert(next < order and next > 0)
 		order = next
 
-	# Reset leaves an ordinary screen at the usual spot and a huge one further back.
+	# A layout saved without its Screen Distance: a huge screen is meant to be far.
 	assert(WorkspaceStability.reset_distance(0.0) == WorkspaceStability.RESET_DISTANCE)
 	assert(WorkspaceStability.reset_distance(3.3) == WorkspaceStability.RESET_DISTANCE)
 	assert(WorkspaceStability.reset_distance(10.45) > 6.0)
@@ -56,6 +56,8 @@ func _init():
 	assert(moved.origin.is_equal_approx(Vector3(1 - WorkspaceStability.RESET_DISTANCE, 1.6, 2)))
 	assert(is_equal_approx(moved.basis.get_euler().y, deg_to_rad(90.0)))
 	assert(is_equal_approx((delta * beside).origin.distance_to(moved.origin), 2.0))
+	# A screen sized for 8 m goes back to 8 m, or it would fill the view.
+	assert((WorkspaceStability.reset_delta(primary, camera, 8.0) * primary).origin.is_equal_approx(Vector3(-7, 1.6, 2)))
 	# High up and tilted down towards the viewer: upright again after a reset.
 	var tilted := Transform3D(Basis.from_euler(Vector3(deg_to_rad(50.0), deg_to_rad(30.0), deg_to_rad(5.0))).scaled(Vector3.ONE * 1.5), Vector3(0, 4, -2))
 	var levelled := WorkspaceStability.reset_delta(tilted, camera) * tilted

@@ -126,19 +126,23 @@ func _settle_pending(head: Transform3D) -> void:
 ## Where Reset puts the primary screen: straight ahead, as at startup.
 const RESET_DISTANCE := 2.16
 
+## The Screen Distance chosen for this PC. The screens are sized for it, so a
+## reset puts the primary there: any nearer, a far screen would fill the view.
+var chosen_distance := RESET_DISTANCE
+
+## The likely chosen distance of a screen this wide, for layouts saved without.
 static func reset_distance(width: float) -> float:
 	return clampf(width * 0.65, RESET_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 
-## The move that puts `primary` RESET_DISTANCE in front of `camera`, facing it
-## and upright. The other screens turn with it, so the arrangement is kept. A
-## primary `width` metres wide goes further back when it would fill the view.
-static func reset_delta(primary: Transform3D, camera: Transform3D, width := 0.0) -> Transform3D:
+## The move that puts `primary` `distance` metres in front of `camera`, facing it
+## and upright. The other screens turn with it, so the arrangement is kept.
+static func reset_delta(primary: Transform3D, camera: Transform3D, distance := RESET_DISTANCE) -> Transform3D:
 	var forward := -camera.basis.z
 	forward.y = 0.0
 	if forward.length_squared() < 0.0001:
 		forward = Vector3.FORWARD
 	forward = forward.normalized()
-	var target := Transform3D(Basis(Vector3.UP, atan2(-forward.x, -forward.z)), camera.origin + forward * reset_distance(width))
+	var target := Transform3D(Basis(Vector3.UP, atan2(-forward.x, -forward.z)), camera.origin + forward * distance)
 	return target * primary.orthonormalized().affine_inverse()
 
 ## A restored layout further round than this from where the viewer looks is
@@ -236,7 +240,27 @@ func _take_snapshot() -> void:
 	if flat.length() >= 0.5:
 		_snapshot_distance = flat.length()
 
-func bring_restored_into_view() -> void:
+## The primary's distance while in use, brought up to date unless the screens
+## may be out of place. Saved with the layout.
+func usual_distance() -> float:
+	if _wake_check_at == 0 and not _has_pending:
+		_snapshot_at = 0
+		_take_snapshot()
+	return _snapshot_distance
+
+## `usual` is the saved usual_distance(), 0 in layouts saved without one. It
+## replaces the distance of the screen shown before the layout loaded, or a
+## layout further away than that would be pulled in as left behind.
+func bring_restored_into_view(usual := 0.0, chosen := 0.0) -> void:
+	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
+	if chosen > 0.0:
+		chosen_distance = clampf(chosen, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
+	elif primary:
+		chosen_distance = reset_distance(primary.mesh_size.x)
+	if usual > 0.0:
+		_snapshot_distance = usual
+	elif primary:
+		_snapshot_distance = reset_distance(primary.mesh_size.x)
 	# Not saved: the rest of the layout is still loading.
 	bring_into_view("layout restored", "The saved layout was out of view; turned it to face the viewer", false)
 
@@ -263,7 +287,7 @@ func reset_to_viewer() -> void:
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
 	if primary == null:
 		return
-	move_workspace(reset_delta(primary.global_transform, main.xr_camera.global_transform, primary.mesh_size.x), "workspace reset")
+	move_workspace(reset_delta(primary.global_transform, main.xr_camera.global_transform, chosen_distance), "workspace reset")
 	if main.state_manager:
 		for screen in main.screens:
 			main.state_manager.keep_in_reach(screen)
@@ -295,6 +319,7 @@ func set_screen_distance(distance: float) -> bool:
 	var wanted := clampf(distance, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 	var viewer: Vector3 = main.xr_camera.global_position
 	var factor := wanted / maxf(screen_distance(), 0.1)
+	chosen_distance = wanted
 	if main.placement_grid: main.placement_grid.finish()
 	var present := {}
 	for screen: VRScreen in main.screens:

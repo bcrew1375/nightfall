@@ -62,6 +62,9 @@ func save_host_state():
 			"grid_pos": [s.grid_pos.x, s.grid_pos.y],
 		}
 	save.set_value(ip, "screen_placements", JSON.stringify(remembered_placements.values()))
+	if main.workspace_stability:
+		save.set_value(ip, "screen_usual_distance", main.workspace_stability.usual_distance())
+		save.set_value(ip, "screen_distance", main.workspace_stability.chosen_distance)
 	save.save("user://host_state.cfg")
 
 func load_host_state(ip: String):
@@ -166,7 +169,8 @@ func load_host_state(ip: String):
 						s.apply_curvature()
 						break
 		if main.workspace_stability:
-			main.workspace_stability.bring_restored_into_view()
+			main.workspace_stability.bring_restored_into_view(float(save.get_value(ip, "screen_usual_distance", 0.0)),
+				float(save.get_value(ip, "screen_distance", 0.0)))
 		# The composition layer cylinder (the surface actually visible in the
 		# headset) is a separate node with its own world position/radius, only
 		# ever synced by an explicit update_cylinder_params() call - it does NOT

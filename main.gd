@@ -3412,7 +3412,7 @@ func _reposition_screen_and_ui(use_cam_yaw: bool = true):
 	# The primary, not screen_mesh: the original node is retired when its
 	# monitor is switched off, and a new screen takes the primary's place.
 	var main_screen: VRScreen = primary_screen if primary_screen else screen_mesh
-	main_screen.global_position = cam_pos + cam_fwd * 2.16
+	main_screen.global_position = cam_pos + cam_fwd * (workspace_stability.chosen_distance if workspace_stability else WorkspaceStability.RESET_DISTANCE)
 	main_screen.rotation = Vector3.ZERO
 	if use_cam_yaw:
 		main_screen.rotation.y = atan2(-cam_fwd.x, -cam_fwd.z)

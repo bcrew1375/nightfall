@@ -63,18 +63,30 @@ public class GamepadInfo {
 	public static String describe() {
 		JSONArray pads = new JSONArray();
 		for (int id : InputDevice.getDeviceIds()) {
-			InputDevice device = InputDevice.getDevice(id);
-			if (device == null) continue;
-			if (!device.supportsSource(InputDevice.SOURCE_GAMEPAD) &&
-					!device.supportsSource(InputDevice.SOURCE_JOYSTICK)) {
-				continue;
-			}
-			try {
-				pads.put(describeDevice(device));
-			} catch (Exception ignored) {
-			}
+			JSONObject pad = describePad(id);
+			if (pad != null) pads.put(pad);
 		}
 		return pads.toString();
+	}
+
+	// One device's entry in describe(); null if it is gone or not a gamepad.
+	static String describeOne(int id) {
+		JSONObject pad = describePad(id);
+		return pad == null ? null : pad.toString();
+	}
+
+	private static JSONObject describePad(int id) {
+		InputDevice device = InputDevice.getDevice(id);
+		if (device == null) return null;
+		if (!device.supportsSource(InputDevice.SOURCE_GAMEPAD) &&
+				!device.supportsSource(InputDevice.SOURCE_JOYSTICK)) {
+			return null;
+		}
+		try {
+			return describeDevice(device);
+		} catch (Exception ignored) {
+			return null;
+		}
 	}
 
 	private static JSONObject describeDevice(InputDevice device) throws Exception {
