@@ -459,9 +459,9 @@ func _init():
 	owner.screens = [strip._screen]
 	assert(label.call() == "", "One screen has nothing to move with")
 	owner.screens = [strip._screen, previous_screen]
-	assert(label.call() == "Move Together: Off")
+	assert(label.call() == "Move Together: On", "On until turned off")
 	strip.invoke(&"place:together")
-	assert(owner.settings.move_screens_together and strip.popup == "sources" and label.call() == "Move Together: On")
+	assert(not owner.settings.move_screens_together and strip.popup == "sources" and label.call() == "Move Together: Off")
 	owner.settings.secondary_screens_locked = true
 	assert(label.call() == "", "Lock Screen decides it")
 	owner.screens = had

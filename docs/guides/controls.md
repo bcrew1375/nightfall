@@ -19,7 +19,10 @@ app shortcuts to that hand. PCVR games use their own bindings.
   scrolls. Off while controller mapping is on.
 - Right thumbstick click toggles SBS off/on using the last Stretch or Crop mode
   chosen in the menu. It does not cycle between Stretch and Crop.
-- Point at grab bars or corner handles to move or resize screens. Browser
+- Point at grab bars or corner handles to move or resize screens. A screen follows
+  the pointer; move your hand away or closer to push or pull it, up to 10 m.
+  **+ Add**, **Move Together** decides whether moving the main screen carries the
+  others (on by default). Browser
   controls appear above browser content when you point at that area.
 
 Text selection by dragging is limited by the browser's touch behavior. For

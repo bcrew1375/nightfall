@@ -173,7 +173,7 @@ static func read_app(
 	settings.placement_grid_spacing = spacing if spacing in [0.05, 0.1, 0.2] else 0.1
 	settings.placement_grid_curve = clampi(int(config.get_value("screen", "placement_grid_curve", 0)), 0, 100)
 	settings.secondary_screens_locked = bool(config.get_value("screen", "secondary_screens_locked", false))
-	settings.move_screens_together = bool(config.get_value("screen", "move_screens_together", false))
+	settings.move_screens_together = bool(config.get_value("screen", "move_screens_together", true))
 
 	# "gpu_priority_mode" is 0 Stream / 1 Adaptive / 2 AI 3D. Older saves only have
 	# "gpu_priority" (0 Stream / 1 AI 3D), so map that across when the new key is absent.

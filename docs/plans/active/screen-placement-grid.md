@@ -372,3 +372,30 @@ with Save/Remove, until named presets come back.
   the primary's distance-based order minus one, set only when the screen
   moved, while the native renderer recomputes the primary's every frame:
   leaning back dropped the screen below its own glow.
+
+### Dragging follows the pointer, and Move Together (2026-12-28)
+
+Feedback: screens felt weighed down when dragged, and the primary couldn't be
+moved without the others.
+
+- **Pointer:** `ScreenGrab` keeps the grabbed point of a screen under the
+  pointer. Moving the hand towards or away pushes or pulls it. The menu and
+  keyboard still move with the hand's position.
+- **Tilt:** the primary, and every screen in the Original layout or with Grid
+  Mode off, still tilts with the hand. A sideways lean survives the drag.
+- **Steadiness:** the hand is smoothed (One Euro), as its tremor is magnified by
+  the distance, and the level position within 3 degrees of upright is reached
+  gradually instead of in a step.
+- **Move Together** (+ Add menu): on, the primary carries the arrangement as
+  before. Off, it moves alone and the others leave the grid, where they are,
+  until each is dragged again. Lock Screen always carries them. A click on the
+  bar without moving changes nothing.
+- **Reach:** screens can be up to 10 m away.
+
+Still open: whether the snap speeds (0.25 and 0.45 m/s) suit pointer dragging.
+At 9 m, 0.25 m/s is a hand turn of about 1.6 degrees a second.
+
+Dragging was confirmed smooth on a Quest 3 on 2026-12-28, with Grid Mode off.
+The app still drops to 91-120 fps while a screen is dragged, from a steady 120.
+The cause is unknown (it isn't the per-frame log line, now removed); not a
+priority.

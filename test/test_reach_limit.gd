@@ -15,6 +15,7 @@ func _init():
 	# The rays (main.tscn) reach the corners of a screen that far away, even one
 	# that fills the view.
 	var furthest := ReachLimit.MAX_SCREEN_DISTANCE
+	assert(furthest == 10.0)
 	assert(Vector3(furthest, furthest * 0.6, furthest).length() < ReachLimit.RAY_LENGTH)
 	assert(FileAccess.get_file_as_string("res://main.tscn").count("target_position = Vector3(0, 0, -%d)" % int(ReachLimit.RAY_LENGTH)) == 2)
 	# Panels keep their size, so they stay closer than screens may go.

@@ -1037,9 +1037,7 @@ func handle_pointer_interaction():
 				main.grab_group_start_transforms.clear()
 				_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
 					active_raycast.global_transform, main.xr_camera.global_position)
-				if main.grabbed_node == main.primary_screen and not main.placement_grid.carries_all():
-					main.placement_grid.free_others()
-				elif main.grabbed_node == main.primary_screen:
+				if main.grabbed_node == main.primary_screen and main.placement_grid.carries_all():
 					main.grab_start_primary_transform = main.primary_screen.global_transform
 					for other in main.screens:
 						if other != main.primary_screen:
@@ -1391,8 +1389,22 @@ func handle_grab():
 	var cam_pos = main.xr_camera.global_position
 	var target: Vector3 = main.grab_start_node_pos + moved
 	var pointed: bool = main.grabbed_node is VRScreen and _screen_grab != null
+	var on_surface_grid: bool = main.placement_grid != null and ScreenPlacementGrid.single_surface(main.placement_grid.shape())
+	var secondary: bool = main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen
+	var held_hand := Transform3D.IDENTITY
 	if pointed:
-		var pose := _screen_grab.pose(active_raycast.global_transform, cam_pos, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
+		var had_started := _screen_grab.started
+		if not _screen_grab.start(active_raycast.global_transform):
+			# Only a click so far: nothing moves, and nothing leaves the grid.
+			if not _is_now_clicking(): _end_grab()
+			return
+		if not had_started and main.grabbed_node == main.primary_screen and not main.grabbed_node.room_held \
+				and not main.placement_grid.carries_all():
+			main.placement_grid.free_others()
+		_screen_grab.faces_viewer = secondary and on_surface_grid
+		_screen_grab.tilts = main.is_xr_active
+		held_hand = _screen_grab.steady(active_raycast.global_transform, main.get_process_delta_time())
+		var pose := _screen_grab.pose(held_hand, cam_pos, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 		if main.grabbed_node.room_held and main.environment_manager:
 			_turn_room(pose.origin)
 			return
@@ -1409,10 +1421,7 @@ func handle_grab():
 	if main.grabbed_node is VRScreen:
 		main.comp.update_cylinder_params()
 
-	# The menu and keyboard tilt with the hand. On a cylinder or sphere grid the
-	# surface sets a secondary screen's angle.
-	var on_surface_grid: bool = main.placement_grid != null and ScreenPlacementGrid.single_surface(main.placement_grid.shape())
-	var secondary: bool = main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen
+	# The menu and keyboard tilt with the hand; ScreenGrab does it for screens.
 	if main.is_xr_active and main.grab_start_hand_basis != Basis() and not pointed:
 		var hand_fwd = -active_raycast.global_transform.basis.z
 		var hand_pitch = atan2(-hand_fwd.y, Vector2(hand_fwd.x, hand_fwd.z).length())
@@ -1435,7 +1444,7 @@ func handle_grab():
 	if main.grabbed_node is VRScreen:
 		main.placement_grid.drag(main.grabbed_node, main.get_process_delta_time())
 		if pointed and secondary and on_surface_grid:
-			_screen_grab.settle(main.grabbed_node.global_transform, active_raycast.global_transform)
+			_screen_grab.settle(main.grabbed_node.global_transform, held_hand)
 	# Original layout: secondaries snap live, every frame, to the nearest free
 	# grid slot (the primary always moves freely and carries the rest along).
 	if secondary and not on_surface_grid and main.settings.grid_mode_enabled and main.grabbed_node.grid_mode:
@@ -1443,7 +1452,6 @@ func handle_grab():
 
 	if main.grabbed_node is VRScreen:
 		main.comp.update_cylinder_params()
-		main._debug_log_cyl("grab")
 
 	var still_clicking = _is_now_clicking()
 	if not still_clicking:
@@ -1455,19 +1463,23 @@ func handle_grab():
 			if main.settings.grid_mode_enabled and main.grab_snap_candidate.x >= 0:
 				main.grabbed_node.grid_pos = main.grab_snap_candidate
 			main.grab_snap_candidate = Vector2i(-1, -1)
-		if main.grabbed_bar:
-			_set_grab_bar_color(main.grabbed_bar, _bar_base_color(main.grabbed_node), 0.01)
-			main.grabbed_bar = null
-		if main.grabbed_node == main.ui_panel_3d:
-			main.set_comp_grab_bar_color(main.ui_viewport, Color(1, 1, 1, 0.08))
-		if main.grabbed_node == main.virtual_keyboard:
-			main.set_comp_grab_bar_color(main.virtual_keyboard.viewport, Color(1, 1, 1, 0.08))
-		main.grabbed_node = null
-		main.grab_start_hand_basis = Basis()
-		main.grab_start_node_basis = Basis()
-		main.grab_start_node_euler = Vector3.ZERO
-		main.grab_group_start_transforms.clear()
-		main.state_manager.save_state()
+		_end_grab()
+
+## Lets go of whatever is grabbed.
+func _end_grab() -> void:
+	if main.grabbed_bar:
+		_set_grab_bar_color(main.grabbed_bar, _bar_base_color(main.grabbed_node), 0.01)
+		main.grabbed_bar = null
+	if main.grabbed_node == main.ui_panel_3d:
+		main.set_comp_grab_bar_color(main.ui_viewport, Color(1, 1, 1, 0.08))
+	if main.grabbed_node == main.virtual_keyboard:
+		main.set_comp_grab_bar_color(main.virtual_keyboard.viewport, Color(1, 1, 1, 0.08))
+	main.grabbed_node = null
+	main.grab_start_hand_basis = Basis()
+	main.grab_start_node_basis = Basis()
+	main.grab_start_node_euler = Vector3.ZERO
+	main.grab_group_start_transforms.clear()
+	main.state_manager.save_state()
 
 # Dragging a screen a 3D room holds turns the whole room left or right around
 # the viewer, so it can be faced another way; nothing moves nearer or higher.

@@ -973,7 +973,7 @@ func _get_steady_hit(raw: Vector3) -> Vector3:
 		_reset_steady_filter()
 		return raw
 	# The same tremor moves the hit further on a far screen.
-	var far := CompositionPointerLayers.far_scale(raw.distance_to(xr_camera.global_position))
+	var far := maxf(raw.distance_to(xr_camera.global_position) / 3.0, 1.0)
 	var frame := Engine.get_process_frames()
 	# Several interaction paths ask for the same ray hit in one frame. Advancing
 	# a time-based filter for every caller would make its response depend on UI

@@ -9,11 +9,21 @@ class Comp extends RefCounted:
 
 class Interaction extends XRInteraction:
 	func get_active_raycast() -> RayCast3D: return main.ray
-	func _is_now_clicking() -> bool: return true
+	var clicking := true
+	func _is_now_clicking() -> bool: return clicking
+
+class State extends RefCounted:
+	func save_state(): pass
 
 class Owner extends Node3D:
 	var is_xr_active := true
 	var grabbed_node: Node3D
+	var grabbed_bar: Node3D
+	var ui_panel_3d: Node3D
+	var virtual_keyboard: Node3D
+	var grab_start_node_basis := Basis()
+	var grab_snap_candidate := Vector2i(-1, -1)
+	var state_manager := State.new()
 	var ray := RayCast3D.new()
 	var grab_start_hand_pos := Vector3.ZERO
 	var grab_start_node_pos := Vector3.ZERO
@@ -182,10 +192,12 @@ func run():
 	var held_hand := Transform3D(Basis.looking_at(screen.global_position), Vector3.ZERO)
 	owner.ray.global_transform = held_hand * Transform3D(Basis(Vector3.RIGHT, 0.3), Vector3.ZERO)
 	grab._screen_grab = ScreenGrab.new(screen.global_transform, screen.global_position, held_hand, owner.xr_camera.global_position)
-	var faced := screen.rotation.x - ScreenGrab.elevation(screen.global_position, owner.xr_camera.global_position)
+	var pitch_before := screen.rotation.x
+	# No time passes between frames here: let the smoothing catch up first.
+	for frame in 30: grab._screen_grab.steady(owner.ray.global_transform, 0.1)
 	grab.handle_grab()
 	assert(screen.global_position.y > start_y+.5, "Primary must still move up/down freely")
-	assert(absf(screen.rotation.x - ScreenGrab.elevation(screen.global_position, owner.xr_camera.global_position) - faced) < 0.001, "Raised overhead, the primary tilts down to keep facing the viewer")
+	assert(absf(screen.rotation.x - (pitch_before + 0.3 * 0.66)) < 0.01, "Primary must retain manual controller tilt")
 	assert(secondary.global_transform.is_equal_approx(screen.global_transform*owner.grab_start_primary_transform.affine_inverse()*initial_secondary), "The grid/workspace must tilt and move with primary")
 	primary_before = screen.global_transform
 	var secondary_before := secondary.global_transform
@@ -196,6 +208,42 @@ func run():
 	owner.free()
 	print("All screen placement grid tests passed")
 	quit()
+
+## With Move Together off, a click on the primary's bar leaves the others on the
+## grid; moving it lets go of them, and they stay where they are.
+func _test_click_or_drag(owner: Owner, controller: ScreenPlacementController) -> void:
+	var primary: VRScreen = owner.primary_screen
+	var others: Array = owner.screens.filter(func(s): return s != primary)
+	controller.reshape()
+	for screen in others:
+		screen.grid_mode = true
+		screen.set_meta(&"placement_grid_owned", true)
+	controller.reshape()
+	assert(not others.is_empty() and others.all(func(s): return s.on_surface()))
+	var placed := owner.screens.map(func(s): return s.global_transform)
+	var hand := Transform3D(Basis.looking_at(primary.global_position - owner.xr_camera.global_position), owner.xr_camera.global_position)
+	var press := func() -> Interaction:
+		owner.grabbed_node = primary
+		owner.ray.global_transform = hand
+		var pressed := Interaction.new(owner)
+		pressed._screen_grab = ScreenGrab.new(primary.global_transform, primary.global_position, hand, owner.xr_camera.global_position)
+		return pressed
+	var grab: Interaction = press.call()
+	grab.handle_grab()
+	owner.ray.global_transform = hand.translated(Vector3(0.004, 0, 0))
+	grab.clicking = false
+	grab.handle_grab()
+	assert(owner.grabbed_node == null, "Let go")
+	assert(owner.screens.map(func(s): return s.global_transform) == placed and others.all(func(s): return s.on_surface()), "A click changes nothing")
+	grab = press.call()
+	owner.ray.global_transform = hand * Transform3D(Basis(Vector3.UP, 0.2), Vector3.ZERO)
+	for frame in 30: grab._screen_grab.steady(owner.ray.global_transform, 0.1)
+	grab.handle_grab()
+	owner.grabbed_node = null
+	for i in owner.screens.size():
+		assert((owner.screens[i].global_transform == placed[i]) == (owner.screens[i] != primary), "Only the primary moved")
+	assert(others.all(func(s): return not s.on_surface()))
+	primary.global_transform = placed[owner.screens.find(primary)]
 
 func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
 	# The patch model: points lie on the sphere and the angles round-trip.
@@ -451,6 +499,7 @@ func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController
 	owner.settings.secondary_screens_locked = true
 	assert(controller.set_distance(primary, 8.0) and screens[0].global_transform != others[0])
 	owner.settings.secondary_screens_locked = false
+	_test_click_or_drag(owner, controller)
 	# Of another screen: it alone, off the grid.
 	var stays := primary.global_position
 	assert(controller.set_distance(secondary, 3.0))
