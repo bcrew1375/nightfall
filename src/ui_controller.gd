@@ -2000,6 +2000,8 @@ func _build_menu_tab(
 			var value: String = value_overrides.get(field, option["value"])
 			if field == &"_ui_button_guide_btn": value = "On" if main.settings.button_guide_enabled else "Off"
 			if field == &"_ui_controller_models_btn": value = "On" if main.settings.controller_models_enabled else "Off"
+			if field == &"_ui_text_smoothing_btn": value = "On" if main.settings.text_smoothing else "Off"
+			if field == &"_ui_screen_distance_btn": value = screen_distance_label()
 			if field == &"_ui_grip_scroll_btn": value = "On" if main.settings.grip_scroll_enabled else "Off"
 			if field == &"_ui_extended_bitrate_btn": value = "On" if main.settings.extended_bitrate_limits else "Off"
 			var button := make_option_btn(option["label"], value)
@@ -2705,6 +2707,33 @@ func open_grid_curve_slider() -> void:
 		update_monitor_tab()
 	_settings_popup.open_slider("Grid Curve", start, 0, 100, 1, "%", apply, commit,
 		func(): apply.call(start), "Default", func(): commit.call(0))
+	refresh_ui_buttons()
+
+## Read from the screen itself, as dragging it changes this too.
+func update_screen_distance_btn() -> void:
+	if main._ui_screen_distance_btn:
+		update_option_btn(main._ui_screen_distance_btn, screen_distance_label())
+
+func screen_distance_label() -> String:
+	return "%.1f m" % main.workspace_stability.screen_distance() if main.workspace_stability else "2.2 m"
+
+func open_screen_distance_slider() -> void:
+	clear_tooltip()
+	var start: float = main.workspace_stability.screen_distance()
+	var touched := [false] # Done without moving the slider mustn't round 2.7 m to 3.
+	var apply := func(value):
+		touched[0] = true
+		main.workspace_stability.set_screen_distance(float(value))
+		update_screen_distance_btn()
+	var commit := func(value):
+		if not touched[0]: return
+		apply.call(value)
+		main.state_manager.save_state()
+	_settings_popup.open_slider("Screen Distance", clampf(roundf(start), ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE),
+		ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE, 1, " m", apply, commit,
+		func(): if touched[0]: apply.call(start), "Default", func():
+			touched[0] = true
+			commit.call(WorkspaceStability.RESET_DISTANCE))
 	refresh_ui_buttons()
 
 func open_placement_grid_popup(spacing: bool) -> void:

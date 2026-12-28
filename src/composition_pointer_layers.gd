@@ -112,6 +112,10 @@ func show_embedded(screen: VRScreen, screens: Array, hit_point: Vector3,
 		_hide_embedded_pair(screen.comp_stream_cursor_left, screen.comp_stream_cursor_circle_left)
 		_hide_embedded_pair(screen.comp_stream_cursor_right, screen.comp_stream_cursor_circle_right)
 
+## Grows the cursor on a far screen, so it doesn't shrink to a dot.
+static func far_scale(distance: float) -> float:
+	return maxf(distance / 3.0, 1.0)
+
 func show_primary(hit_point: Vector3, surface_normal: Vector3,
 		camera_position: Vector3, screen_position: Vector3, on_screen: bool,
 		cursor_mode: int, world_offset: Vector3 = Vector3.ZERO) -> void:
@@ -130,6 +134,7 @@ func show_primary(hit_point: Vector3, surface_normal: Vector3,
 		var screen_distance := camera_position.distance_to(screen_position)
 		if screen_distance > 0.0001:
 			distance_scale = camera_position.distance_to(hit_point) / screen_distance
+		distance_scale *= far_scale(screen_distance)
 	if cursor_mode == 0:
 		_set_cursor_art(false)
 		_set_cursor_viewport_size(Vector2i(256, 256))
@@ -142,7 +147,7 @@ func show_primary(hit_point: Vector3, surface_normal: Vector3,
 		_place_primary(hit_point + world_offset + facing * 0.002, facing)
 		var right := cursor_layer.global_transform.basis.x
 		var up := cursor_layer.global_transform.basis.y
-		cursor_layer.global_position += right * 0.02 - up * 0.032
+		cursor_layer.global_position += (right * 0.02 - up * 0.032) * far_scale(camera_position.distance_to(screen_position))
 	else:
 		_set_cursor_art(false)
 		_set_cursor_viewport_size(Vector2i(256, 256))
@@ -158,7 +163,7 @@ func show_secondary(hit_point: Vector3, camera_position: Vector3) -> void:
 	secondary_cursor_layer.look_at(
 		secondary_cursor_layer.global_position + to_camera, Vector3.UP)
 	secondary_cursor_layer.rotate_object_local(Vector3.UP, PI)
-	secondary_cursor_layer.set_quad_size(Vector2(0.035, 0.035))
+	secondary_cursor_layer.set_quad_size(Vector2(0.035, 0.035) * far_scale(camera_position.distance_to(hit_point)))
 	secondary_cursor_layer.visible = true
 
 func _set_cursor_art(show_pointer: bool) -> void:

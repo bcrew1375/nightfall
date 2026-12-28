@@ -12,9 +12,39 @@ func _init():
 	var clamped := ReachLimit.clamp_position(far, viewer)
 	assert(is_equal_approx(clamped.distance_to(viewer), ReachLimit.MAX_DISTANCE))
 	assert((clamped - viewer).normalized().is_equal_approx((far - viewer).normalized()))
-	# Inside the rays' 10 m (main.tscn), with room for a screen's size.
-	assert(ReachLimit.MAX_DISTANCE <= 5.0)
-	assert(ScreenPlacementController.MAX_RADIUS <= ReachLimit.MAX_DISTANCE)
+	# The rays (main.tscn) reach the corners of a screen that far away, even one
+	# that fills the view.
+	var furthest := ReachLimit.MAX_SCREEN_DISTANCE
+	assert(Vector3(furthest, furthest * 0.6, furthest).length() < ReachLimit.RAY_LENGTH)
+	assert(FileAccess.get_file_as_string("res://main.tscn").count("target_position = Vector3(0, 0, -%d)" % int(ReachLimit.RAY_LENGTH)) == 2)
+	# Panels keep their size, so they stay closer than screens may go.
+	var panel := Node3D.new()
+	assert(ReachLimit.limit_for(panel) == ReachLimit.MAX_DISTANCE and ReachLimit.MAX_DISTANCE <= 5.0)
+	panel.free()
+	var screen := VRScreen.new()
+	assert(ReachLimit.limit_for(screen) == ReachLimit.MAX_SCREEN_DISTANCE)
+	screen.free()
+	# Near screens bend as before; a far one isn't bent tighter than its distance.
+	assert(ReachLimit.max_surface_radius(2.0) == 5.0 and ReachLimit.max_surface_radius(4.0) == 5.0)
+	assert(ReachLimit.max_surface_radius(8.0) >= 16.0)
+	# A nearer screen is drawn in front all the way out, between light and controls.
+	var order := ReachLimit.layer_order(0.5)
+	assert(order < 997)
+	for step in range(1, 40):
+		var next := ReachLimit.layer_order(0.5 + step * 0.5)
+		assert(next < order and next > 0)
+		order = next
+
+	# Reset leaves an ordinary screen at the usual spot and a huge one further back.
+	assert(WorkspaceStability.reset_distance(0.0) == WorkspaceStability.RESET_DISTANCE)
+	assert(WorkspaceStability.reset_distance(3.3) == WorkspaceStability.RESET_DISTANCE)
+	assert(WorkspaceStability.reset_distance(10.45) > 6.0)
+
+	# Screen Distance: an absent monitor's placement scales about the viewer.
+	var placement := {"pos": [1.0, 1.6, -2.0], "rot": [0, 0, 0], "size": [2.0, 1.0], "placement_radius": 5.0, "surface_lat": 0.3}
+	WorkspaceStability.scale_placement(placement, viewer, 4.0)
+	assert(Vector3(placement.pos[0], placement.pos[1], placement.pos[2]).is_equal_approx(Vector3(4, 1.6, -8)))
+	assert(placement.size == [8.0, 4.0] and placement.placement_radius == 20.0 and placement.surface_lat == 0.3)
 
 	# Reset (#121): the primary lands 2.16 m in front of the viewer, facing them,
 	# and the other screens keep where they are to it.

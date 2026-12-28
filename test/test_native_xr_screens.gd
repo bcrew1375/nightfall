@@ -117,6 +117,9 @@ func _test_screen_part() -> void:
 	var shown: Vector2 = native.panel_pixels(Vector2(2.24, 1.26), 1.97, 25.0)
 	assert(absf(shown.x - 1629.0) < 2.0 and absf(shown.y - 916.0) < 2.0, str(shown))
 	assert(is_equal_approx(native.panel_pixels(Vector2(2.24, 1.26), 0.985, 25.0).x, shown.x * 2.0), "Twice as near, twice the pixels")
+	assert(native.steady_size(Vector2.ZERO, shown) == shown)
+	assert(native.steady_size(shown, shown * 1.01) == shown, "A small head movement must not alter still text")
+	assert(native.steady_size(shown, shown * 1.05) == shown * 1.05, "Really moving closer must")
 
 	# A decoded frame smaller than the planned one scales each screen's pixels with it.
 	main.media = Vector2i(2560, 1440)

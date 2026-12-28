@@ -200,6 +200,8 @@ static func get_tabs() -> Array:
 				"title": "Screens",
 				"options": [
 					_option(&"_ui_grid_spacing_btn", "Grid Spacing", "10 cm", "Grid point spacing. Slow drags and resizes snap to it.", TARGET_UI, &"open_grid_spacing_popup"),
+					_option(&"_ui_text_smoothing_btn", "Text Smoothing", "On", "Steady small text on a 2D desktop that is shown smaller than it is.", TARGET_SETTINGS, &"toggle_text_smoothing"),
+					_option(&"_ui_screen_distance_btn", "Screen Distance", "2.2 m", "Nearer or further, at the same apparent size. About 8 m steadies small text.", TARGET_UI, &"open_screen_distance_slider"),
 				],
 			},
 			{

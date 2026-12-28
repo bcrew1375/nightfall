@@ -561,6 +561,8 @@ var _ui_hdr_btn: Button
 var _ui_multipath_btn: Button
 var _ui_host_cursor_btn: Button
 var _ui_sharpen_btn: Button
+var _ui_text_smoothing_btn: Button
+var _ui_screen_distance_btn: Button
 # Picture tab (2026-08-31) - see ui_controller.gd's build_ui() for layout.
 var _ui_brightness_btn: Button
 var _ui_contrast_btn: Button
@@ -971,6 +973,8 @@ func _get_steady_hit(raw: Vector3) -> Vector3:
 	if settings.pointer_steady == 0 or not is_xr_active:
 		_reset_steady_filter()
 		return raw
+	# The same tremor moves the hit further on a far screen.
+	var far := CompositionPointerLayers.far_scale(raw.distance_to(xr_camera.global_position))
 	var frame := Engine.get_process_frames()
 	# Several interaction paths ask for the same ray hit in one frame. Advancing
 	# a time-based filter for every caller would make its response depend on UI
@@ -1003,7 +1007,7 @@ func _get_steady_hit(raw: Vector3) -> Vector3:
 			_steady_velocity = _steady_velocity.lerp(raw_velocity, derivative_alpha)
 			# Low cutoff while stationary removes controller tremor; movement raises
 			# it immediately so deliberate aiming does not inherit High's lag.
-			var cutoff := 1.2 + 8.0 * _steady_velocity.length()
+			var cutoff := 1.2 + 8.0 * _steady_velocity.length() / far
 			_steady_hit = _steady_hit.lerp(raw, _one_euro_alpha(cutoff, delta))
 			_steady_raw_hit = raw
 		_steady_last_usec = now_usec
@@ -1012,7 +1016,7 @@ func _get_steady_hit(raw: Vector3) -> Vector3:
 	var factor := 0.3 if settings.pointer_steady == 1 else 0.1
 	var dead_zone := 0.002 if settings.pointer_steady == 1 else 0.005
 	var delta = raw - _steady_hit
-	if delta.length() < dead_zone:
+	if delta.length() < dead_zone * far:
 		_steady_last_usec = now_usec
 		_steady_last_frame = frame
 		return _steady_hit
@@ -3347,6 +3351,8 @@ func _set_ui_visible(vis: bool):
 	_set_viewport_active(ui_viewport, vis)
 	if not vis and ui_controller:
 		ui_controller.clear_tooltip()
+	elif vis and ui_controller:
+		ui_controller.update_screen_distance_btn()
 	ui_panel_3d.visible = vis
 	var area = ui_panel_3d.get_node_or_null("Area3D")
 	if area:

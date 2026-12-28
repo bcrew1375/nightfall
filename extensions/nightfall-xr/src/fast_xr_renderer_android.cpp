@@ -700,6 +700,41 @@ static const char *SHRINK_FRAGMENT_SRC =
 		"    fragColor = vec4(light, 1.0);\n"
 		"}\n";
 
+// One axis of the double-size picture. Each stream pixel becomes two output
+// pixels, a quarter of a pixel either side of its middle, so one set of weights
+// (mirrored for the other side) covers them all.
+static const char *FINE_FRAGMENT_SRC =
+		"#version 300 es\n"
+		"precision highp float;\n"
+		"in vec2 v_plain;\n"
+		"uniform sampler2D u_texture;\n"
+		"uniform ivec2 u_axis;\n"
+		"uniform float u_weights[9];\n"
+		"out vec4 fragColor;\n"
+		"void main() {\n"
+		"    ivec2 size = textureSize(u_texture, 0);\n"
+		"    ivec2 at = ivec2(v_plain * vec2(size * (ivec2(1) + u_axis)));\n"
+		"    ivec2 from = at / (ivec2(1) + u_axis);\n"
+		"    int side = ((at.x * u_axis.x + at.y * u_axis.y) & 1) == 0 ? 1 : -1;\n"
+		"    vec3 light = vec3(0.0);\n"
+		"    for (int i = -4; i <= 4; i++) {\n"
+		"        light += u_weights[i + 4] * texelFetch(u_texture, clamp(from + u_axis * i * side, ivec2(0), size - 1), 0).rgb;\n"
+		"    }\n"
+		"    fragColor = vec4(light, 1.0);\n"
+		"}\n";
+
+static void fine_weights(float p_texels, float p_shown, float p_cut, float *r_weights) {
+	const float step = p_cut * std::fmin(p_shown / p_texels, 1.0f);
+	auto lobe = [](float x) { return std::fabs(x) < 0.0001f ? 1.0f : std::sin(x * (float)M_PI) / (x * (float)M_PI); };
+	float total = 0.0f;
+	for (int i = 0; i < 9; i++) {
+		const float away = std::fabs((float)(i - 4) + 0.25f) * step;
+		r_weights[i] = away < 3.0f ? lobe(away) * lobe(away / 3.0f) : 0.0f;
+		total += r_weights[i];
+	}
+	for (int i = 0; i < 9; i++) r_weights[i] /= total;
+}
+
 // The weights sampleSource() works out, for one axis.
 static void shrink_weights(float p_texels, float p_shown, float p_window, float *r_weights) {
 	const float ratio = std::fmin(std::fmax(p_texels / p_shown, 1.0f), 1.9f);
@@ -1118,6 +1153,11 @@ bool NightfallXrRenderer::init_swapchain() {
 	swap_info.sampleCount = 1;
 	swap_info.width = output_width * 2;
 	swap_info.height = output_height;
+#ifdef NIGHTFALL_DEBUG
+	// Room for one double-size picture in place of the two eyes' halves.
+	fine_room = video_width <= 2560 && video_height <= 1440;
+	if (fine_room) swap_info.height *= 2;
+#endif
 	swap_info.faceCount = 1;
 	swap_info.arraySize = 1;
 	swap_info.mipCount = 1;
@@ -1289,6 +1329,15 @@ bool NightfallXrRenderer::init_gl() {
 
 	// Optional: without it, sampleSource() does the same more slowly.
 	shrink_program = link_program(SHRINK_FRAGMENT_SRC);
+#ifdef NIGHTFALL_DEBUG
+	fine_program = link_program(FINE_FRAGMENT_SRC);
+	if (fine_program != 0) {
+		glUseProgram(fine_program);
+		glUniform1i(glGetUniformLocation(fine_program, "u_texture"), 0);
+		u_fine_axis = glGetUniformLocation(fine_program, "u_axis");
+		u_fine_weights = glGetUniformLocation(fine_program, "u_weights");
+	}
+#endif
 	if (shrink_program != 0) {
 		glUseProgram(shrink_program);
 		glUniform1i(glGetUniformLocation(shrink_program, "u_texture"), 0);
@@ -1552,6 +1601,9 @@ void NightfallXrRenderer::stop_stream() {
 			if (shrink_texture) glDeleteTextures(1, &shrink_texture);
 			if (shrink_fbo) glDeleteFramebuffers(1, &shrink_fbo);
 			if (shrink_program) glDeleteProgram(shrink_program);
+			if (fine_texture) glDeleteTextures(1, &fine_texture);
+			if (fine_fbo) glDeleteFramebuffers(1, &fine_fbo);
+			if (fine_program) glDeleteProgram(fine_program);
 			if (crop_sample_pbos[0] || crop_sample_pbos[1]) glDeleteBuffers(CROP_SAMPLE_PBO_COUNT, crop_sample_pbos);
 			if (ambient_sample_fbo) glDeleteFramebuffers(1, &ambient_sample_fbo);
 			if (upsample_fbo) glDeleteFramebuffers(1, &upsample_fbo);
@@ -1616,6 +1668,9 @@ void NightfallXrRenderer::stop_stream() {
 		crop_sample_fbo = crop_sample_texture = 0;
 		shrink_texture = shrink_fbo = shrink_program = 0;
 		shrink_failed = false;
+		fine_texture = fine_fbo = fine_program = 0;
+		fine_failed = false;
+		drawn_scale = 1;
 		ambient_sample_texture = upsample_texture = offset_texture = hdr_lut_texture = overlay_texture = 0;
 		std::memset(depth_sync_textures, 0, sizeof(depth_sync_textures));
 		warp_program = picture_warp_program = hdr_warp_program = 0;
@@ -1741,7 +1796,7 @@ void NightfallXrRenderer::run_debug_captures(uint32_t p_oes_texture_id, uint32_t
 			height = std::min(height, video_height);
 			capture.pixels.resize((size_t)width * height * 4);
 			glReadBuffer(GL_COLOR_ATTACHMENT0);
-			glReadPixels((one_picture ? 0 : (int)spec[8]) * output_width + BEZEL_RESERVE, BEZEL_RESERVE, width, height,
+			glReadPixels((one_picture ? 0 : (int)spec[8]) * output_width + BEZEL_RESERVE * drawn_scale, BEZEL_RESERVE * drawn_scale, width, height,
 					GL_RGBA, GL_UNSIGNED_BYTE, capture.pixels.data());
 			continue;
 		}
@@ -2244,7 +2299,7 @@ bool NightfallXrRenderer::issue_ambient_sample() {
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, warp_fbo);
 	glReadBuffer(GL_COLOR_ATTACHMENT0);
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ambient_sample_fbo);
-	glBlitFramebuffer(inset, inset, output_width - inset, output_height - inset,
+	glBlitFramebuffer(inset * drawn_scale, inset * drawn_scale, (output_width - inset) * drawn_scale, (output_height - inset) * drawn_scale,
 			0, 0, AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT,
 			GL_COLOR_BUFFER_BIT, GL_LINEAR);
 
@@ -2471,7 +2526,7 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 		rendered_color_transfer_type = pending_color_transfer_type;
 	}
 	if (bezel_px() > 0) {
-		glViewport(0, 0, output_width * 2, output_height);
+		glViewport(0, 0, output_width * 2, output_height * (fine_room ? 2 : 1));
 		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 		glClear(GL_COLOR_BUFFER_BIT);
 	}
@@ -2534,6 +2589,7 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 	// show both the left half.
 	one_picture = pending_stereo_mode == 0 && !p_occluding && (p_depth_process_stage == 0 || p_separation == 0.0f);
 	const int pictures = one_picture ? 1 : 2;
+	drawn_scale = 1; // draw_shrunk() may make it 2
 	const bool shrunk = one_picture && !source_is_2d && !use_hdr && !use_picture && !use_crt && !debug_solid_color &&
 			display_key.a <= 0.0f && draw_shrunk(source_texture_id, source_matrix, display_crop);
 	for (int eye = 0; eye < (shrunk ? 0 : pictures); eye++) {
@@ -2573,11 +2629,12 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 			// draw its notification strip at the centre of the same eye image.
 			overlay_region(region, 0.0f, 448.0f / OVERLAY_HEIGHT, 768.0f / OVERLAY_WIDTH, 512.0f / OVERLAY_HEIGHT);
 			const int left = eye * output_width + BEZEL_RESERVE;
-			glViewport(left + margin, BEZEL_RESERVE + video_height - margin - stats_h, stats_w, stats_h);
+			const int scale = drawn_scale;
+			glViewport((left + margin) * scale, (BEZEL_RESERVE + video_height - margin - stats_h) * scale, stats_w * scale, stats_h * scale);
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			if (message_pixels > 0) {
 				overlay_region(region, 0.0f, (4.0f + (440.0f - message_pixels) * 0.5f) / OVERLAY_HEIGHT, 1.0f, (float)message_pixels / OVERLAY_HEIGHT);
-				glViewport(left + (video_width - message_w) / 2, BEZEL_RESERVE + (video_height - message_h) / 2, message_w, message_h);
+				glViewport((left + (video_width - message_w) / 2) * scale, (BEZEL_RESERVE + (video_height - message_h) / 2) * scale, message_w * scale, message_h * scale);
 				glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			}
 		}
@@ -2756,7 +2813,7 @@ void NightfallXrRenderer::maybe_render_pending_frame() {
 	}
 	float primary_matrix[16];
 	crop_tex_matrix(pending_tex_matrix, crop, primary_matrix);
-	render_video_frame(pending_oes_texture_id, pending_depth_texture_id, pending_depth_guide_texture_id,
+	if (debug_hold != 2 || !ever_rendered) render_video_frame(pending_oes_texture_id, pending_depth_texture_id, pending_depth_guide_texture_id,
 			primary_matrix, pending_separation, pending_convergence, occluding,
 			pending_depth_process_stage);
 	render_secondary_screens(pending_oes_texture_id, pending_tex_matrix);
@@ -2889,10 +2946,10 @@ uint64_t NightfallXrRenderer::_get_composition_layer(int32_t p_index) {
 		sub_image.swapchain = swapchain;
 		// The video and the bezel around it, out of the reserved border.
 		const int bezel = bezel_px();
-		sub_image.imageRect.offset.x = half * output_width + BEZEL_RESERVE - bezel;
-		sub_image.imageRect.offset.y = BEZEL_RESERVE - bezel;
-		sub_image.imageRect.extent.width = video_width + 2 * bezel;
-		sub_image.imageRect.extent.height = video_height + 2 * bezel;
+		sub_image.imageRect.offset.x = half * output_width + (BEZEL_RESERVE - bezel) * drawn_scale;
+		sub_image.imageRect.offset.y = (BEZEL_RESERVE - bezel) * drawn_scale;
+		sub_image.imageRect.extent.width = (video_width + 2 * bezel) * drawn_scale;
+		sub_image.imageRect.extent.height = (video_height + 2 * bezel) * drawn_scale;
 		const float bezel_grow_x = (float)(video_width + 2 * bezel) / (float)video_width;
 		const float bezel_grow_y = (float)(video_height + 2 * bezel) / (float)video_height;
 		sub_image.imageArrayIndex = 0;
@@ -2920,6 +2977,12 @@ uint64_t NightfallXrRenderer::_get_composition_layer(int32_t p_index) {
 					: XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB;
 			layer_next = settings;
 		}
+#ifdef NIGHTFALL_DEBUG
+		if (debug_layer_flags >= 0 && compositor_sharpening_supported) {
+			compositor_settings[eye] = { XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB, nullptr, (XrCompositionLayerSettingsFlagsFB)debug_layer_flags };
+			layer_next = debug_layer_flags > 0 ? &compositor_settings[eye] : nullptr;
+		}
+#endif
 
 		if (pending_curvature == SPHERE_CURVATURE && equirect_supported) {
 			const float grow_x = bezel_grow_x;
@@ -3433,7 +3496,8 @@ bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_
 	GLint caller_program = 0;
 	glGetIntegerv(GL_CURRENT_PROGRAM, &caller_program);
 	glActiveTexture(GL_TEXTURE0);
-	if (shrink_texture == 0) {
+	const bool kept = shrink_texture != 0;
+	if (!kept) {
 		glGenTextures(1, &shrink_texture);
 		glBindTexture(GL_TEXTURE_2D, shrink_texture);
 		glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, video_width, video_height);
@@ -3453,14 +3517,21 @@ bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_
 		}
 	}
 	// The decoder's encoded colour goes in as it is: sRGB writes are off here.
-	glBindFramebuffer(GL_FRAMEBUFFER, shrink_fbo);
-	const GLenum colour = GL_COLOR_ATTACHMENT0;
-	glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
-	glViewport(0, 0, video_width, video_height);
-	glUseProgram(depth_sync_copy_program);
-	glUniformMatrix4fv(u_depth_sync_copy_matrix, 1, GL_FALSE, p_matrix);
-	glBindTexture(GL_TEXTURE_EXTERNAL_OES, p_oes_texture_id);
-	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	if (debug_hold != 1 || !kept) {
+		glBindFramebuffer(GL_FRAMEBUFFER, shrink_fbo);
+		const GLenum colour = GL_COLOR_ATTACHMENT0;
+		glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
+		glViewport(0, 0, video_width, video_height);
+		glUseProgram(depth_sync_copy_program);
+		glUniformMatrix4fv(u_depth_sync_copy_matrix, 1, GL_FALSE, p_matrix);
+		glBindTexture(GL_TEXTURE_EXTERNAL_OES, p_oes_texture_id);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	}
+
+	if (draw_fine(p_crop)) {
+		glUseProgram(caller_program);
+		return true;
+	}
 
 	float x[3], y[3];
 	shrink_weights(video_width * p_crop[2], pending_shown[0], pending_shrink_window, x);
@@ -3479,6 +3550,110 @@ bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_
 	glUseProgram(caller_program);
 	return true;
 }
+
+// Draws the copied frame at twice its size, holding only the detail the panel
+// can show. The compositor then has little left to blur or alias.
+bool NightfallXrRenderer::draw_fine(const float *p_crop) {
+	if (debug_fine <= 0.0f || !fine_room || fine_failed || fine_program == 0 ||
+			p_crop[0] != 0.0f || p_crop[1] != 0.0f || p_crop[2] != 1.0f || p_crop[3] != 1.0f) {
+		return false;
+	}
+	if (fine_texture == 0) {
+		glGenTextures(1, &fine_texture);
+		glBindTexture(GL_TEXTURE_2D, fine_texture);
+		glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, video_width * 2, video_height);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glGenFramebuffers(1, &fine_fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, fine_fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fine_texture, 0);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+			XR_LOGE("Double-size picture unavailable");
+			fine_failed = true;
+			glBindTexture(GL_TEXTURE_2D, 0);
+			return false;
+		}
+	}
+	float weights[9];
+	const GLenum colour = GL_COLOR_ATTACHMENT0;
+	glUseProgram(fine_program);
+	glBindFramebuffer(GL_FRAMEBUFFER, fine_fbo);
+	glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
+	glViewport(0, 0, video_width * 2, video_height);
+	glBindTexture(GL_TEXTURE_2D, shrink_texture);
+	fine_weights(video_width, pending_shown[0], debug_fine, weights);
+	glUniform2i(u_fine_axis, 1, 0);
+	glUniform1fv(u_fine_weights, 9, weights);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	drawn_scale = 2;
+	glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
+	glViewport(BEZEL_RESERVE * 2, BEZEL_RESERVE * 2, video_width * 2, video_height * 2);
+	glBindTexture(GL_TEXTURE_2D, fine_texture);
+	fine_weights(video_height, pending_shown[1], debug_fine, weights);
+	glUniform2i(u_fine_axis, 0, 1);
+	glUniform1fv(u_fine_weights, 9, weights);
+	glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	return true;
+}
+
+#ifdef NIGHTFALL_DEBUG
+void NightfallXrRenderer::set_debug_fine(float p_cut) {
+	debug_fine = std::fmin(std::fmax(p_cut, 0.0f), 1.5f);
+}
+
+void NightfallXrRenderer::set_debug_hold(int p_mode) {
+	debug_hold = std::min(std::max(p_mode, 0), 2);
+}
+
+void NightfallXrRenderer::set_debug_layer_flags(int p_flags) {
+	debug_layer_flags = std::min(std::max(p_flags, -1), 15);
+}
+
+Dictionary NightfallXrRenderer::sample_debug_spaces() {
+	Dictionary result;
+	Ref<OpenXRAPIExtension> api = get_openxr_api();
+	if (api.is_null()) return result;
+	static PFN_xrLocateSpace locate = nullptr;
+	static XrSession made_for = XR_NULL_HANDLE;
+	static XrSpace local = XR_NULL_HANDLE, stage = XR_NULL_HANDLE, view = XR_NULL_HANDLE;
+	const XrSession session = (XrSession)api->get_session();
+	if (made_for != session) {
+		auto create = (PFN_xrCreateReferenceSpace)(void *)api->get_instance_proc_addr("xrCreateReferenceSpace");
+		locate = (PFN_xrLocateSpace)(void *)api->get_instance_proc_addr("xrLocateSpace");
+		if (create == nullptr || locate == nullptr) return result;
+		XrReferenceSpaceCreateInfo info = { XR_TYPE_REFERENCE_SPACE_CREATE_INFO };
+		info.poseInReferenceSpace.orientation.w = 1.0f;
+		info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+		create(session, &info, &local);
+		info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
+		create(session, &info, &stage);
+		info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+		create(session, &info, &view);
+		made_for = session;
+	}
+	const XrTime time = api->get_predicted_display_time();
+	const XrSpace play = (XrSpace)api->get_play_space();
+	auto add = [&](const char *name, XrSpace space, XrSpace base) {
+		XrSpaceLocation at = { XR_TYPE_SPACE_LOCATION };
+		if (space == XR_NULL_HANDLE || base == XR_NULL_HANDLE || XR_FAILED(locate(space, base, time, &at)) ||
+				!(at.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) return;
+		PackedFloat64Array pose;
+		for (float v : { at.pose.position.x, at.pose.position.y, at.pose.position.z, at.pose.orientation.x,
+					 at.pose.orientation.y, at.pose.orientation.z, at.pose.orientation.w }) pose.push_back(v);
+		result[name] = pose;
+	};
+	add("play_in_local", play, local);
+	add("play_in_stage", play, stage);
+	add("stage_in_local", stage, local);
+	add("head_in_play", view, play);
+	add("head_in_local", view, local);
+	return result;
+}
+#endif
 
 void NightfallXrRenderer::set_shrink_window(float p_window) {
 	pending_shrink_window = std::fmin(std::fmax(p_window, 1.0f), 4.0f);

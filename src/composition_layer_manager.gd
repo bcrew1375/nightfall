@@ -1345,7 +1345,7 @@ func _update_cylinder_params_for(s: VRScreen):
 	s._comp_cyl_radius = radius
 	s._comp_cyl_central_angle = central_angle
 	s._comp_cyl_center = s.global_position - screen_forward * radius
-	var sort_order = clampi(int((10.0 - view_dist) * 10), 1, 100)
+	var sort_order = ReachLimit.layer_order(view_dist)
 	for cyl in [s.comp_cylinder, s.comp_cylinder_left, s.comp_cylinder_right]:
 		if cyl:
 			cyl.set_sort_order(sort_order)

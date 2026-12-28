@@ -328,7 +328,7 @@ func _layer_geometry(screen: VRScreen) -> Dictionary:
 		"transform": transform, "width": screen.mesh_size.x, "height": screen.mesh_size.y,
 		"curvature": curvature, "radius": radius, "central_angle": central_angle,
 		"upper": upper, "lower": lower,
-		"sort_order": clampi(int((10.0 - view_dist) * 10.0), 1, 100),
+		"sort_order": ReachLimit.layer_order(view_dist),
 	}
 
 func _sync_geometry() -> void:
@@ -346,20 +346,17 @@ func _sync_geometry() -> void:
 		var shown := shown_size(main.primary_screen)
 		renderer.set_shown_size(shown)
 		renderer.set_shrink_window(shrink_window)
-		# A still desktop decodes nothing new: redraw once the size has really changed.
-		if absf(shown.x - _drawn_shown.x) > 0.03 * maxf(_drawn_shown.x, 1.0):
+		# A still desktop decodes nothing new: redraw when the size changes.
+		if shown != _drawn_shown:
 			_drawn_shown = shown
 			_force_redraw = true
 	if draws_secondary_screens():
 		_sync_secondary_screens()
 
-## Averages a screen down when it has more pixels than the headset shows it with,
-## which steadies wavy text. Only a plain 2D SDR desktop on the primary screen so far.
-## Off until longer use shows it doesn't tire the eyes.
-var shrink_smoothing := false
 ## How crisp the averaging is: 1.6 is soft, 3 crisp.
 var shrink_window := 3.0
 var _drawn_shown := Vector2.ZERO
+var _held_shown := {}
 
 ## Panel pixels per degree at the middle of the view: Quest 3, then every other Quest.
 const QUEST3_PIXELS_PER_DEGREE := 25.0
@@ -369,10 +366,22 @@ const PIXELS_PER_DEGREE := 20.0
 static func panel_pixels(size: Vector2, distance: float, per_degree: float) -> Vector2:
 	return size / maxf(distance, 0.1) * rad_to_deg(1.0) * per_degree
 
+## Keeps the size in use until it really changes. Following every small head
+## movement would keep altering the averaging, and so the edges of still text.
+static func steady_size(held: Vector2, now: Vector2) -> Vector2:
+	if held.x <= 0.0 or held.y <= 0.0: return now
+	var change := (now / held - Vector2.ONE).abs()
+	return now if maxf(change.x, change.y) > 0.03 else held
+
+## The panel pixels a screen spans, for averaging a desktop with more pixels than
+## that. Only a plain 2D SDR desktop on the primary screen uses it so far.
 func shown_size(screen: VRScreen) -> Vector2:
-	if not shrink_smoothing: return Vector2.ZERO
-	return panel_pixels(screen.mesh_size, (screen.global_position - main.xr_camera.global_position).length(),
+	if not main.settings.text_smoothing: return Vector2.ZERO
+	var now := panel_pixels(screen.mesh_size, (screen.global_position - main.xr_camera.global_position).length(),
 		QUEST3_PIXELS_PER_DEGREE if main.device_is_quest3 else PIXELS_PER_DEGREE)
+	var id := screen.get_instance_id()
+	_held_shown[id] = steady_size(_held_shown.get(id, Vector2.ZERO), now)
+	return _held_shown[id]
 
 var _secondary_signature := ""
 

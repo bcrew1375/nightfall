@@ -1709,6 +1709,10 @@ func toggle_controller_models():
 	main.apply_controller_models_setting()
 	_save_setting(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
 
+func toggle_text_smoothing():
+	main.settings.text_smoothing = not main.settings.text_smoothing
+	_save_setting(main._ui_text_smoothing_btn, "On" if main.settings.text_smoothing else "Off")
+
 func toggle_mouse_follows_pointer():
 	main.settings.mouse_follows_pointer = not main.settings.mouse_follows_pointer
 	_save_setting(main._ui_mouse_follows_btn, "On" if main.settings.mouse_follows_pointer else "Off")

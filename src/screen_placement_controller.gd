@@ -30,7 +30,6 @@ func shape() -> int:
 ## 100% bends tighter than a surface centred on the viewer.
 const LOOSEST_CURVE := 3.0
 const TIGHTEST_CURVE := 0.76
-const MAX_RADIUS := ReachLimit.MAX_DISTANCE # Every screen on the surface stays in reach.
 
 ## The surface radius per metre of viewing distance for a Grid Curve percentage.
 ## Curvature (1 / radius) changes evenly along the slider.
@@ -51,7 +50,7 @@ func radius() -> float:
 			_radius = primary.placement_radius # Keep the arrangement's own sphere.
 		elif is_instance_valid(main.xr_camera):
 			var distance := primary.global_position.distance_to(main.xr_camera.global_position)
-			_radius = clampf(distance * curve_factor(main.settings.placement_grid_curve), 0.5, MAX_RADIUS)
+			_radius = clampf(distance * curve_factor(main.settings.placement_grid_curve), 0.5, ReachLimit.max_surface_radius(distance))
 		else:
 			_radius = 2.0
 		if primary.surface != current:
@@ -332,7 +331,10 @@ func set_curve(percent: int) -> void:
 	var centres := {}
 	for screen in main.screens:
 		if screen != primary and is_instance_valid(screen) and screen.surface == current: centres[screen] = screen_centre(screen)
-	primary.placement_radius = clampf(primary.placement_radius * curve_factor(main.settings.placement_grid_curve) / curve_factor(old), 0.5, MAX_RADIUS)
+	var widest := primary.placement_radius
+	if is_instance_valid(main.xr_camera):
+		widest = maxf(widest, ReachLimit.max_surface_radius(primary.global_position.distance_to(main.xr_camera.global_position)))
+	primary.placement_radius = clampf(primary.placement_radius * curve_factor(main.settings.placement_grid_curve) / curve_factor(old), 0.5, widest)
 	_radius_key = []
 	var r := radius()
 	primary.surface_inset = primary.panel_inset_now()
@@ -362,6 +364,10 @@ func reshape() -> void:
 		if screen != main.primary_screen and (screen.has_meta(&"placement_grid_owned") or screen.on_surface()):
 			adhere(screen)
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
+
+## Every screen on the surface was scaled with it: read its radius again.
+func surface_resized() -> void:
+	_radius_key = []
 
 ## The primary was moved. With nothing else on the surface yet, re-centre the
 ## surface on the viewer at the primary's new distance.

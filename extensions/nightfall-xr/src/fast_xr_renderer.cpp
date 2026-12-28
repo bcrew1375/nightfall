@@ -52,6 +52,10 @@ void NightfallXrRenderer::_bind_methods() {
 #ifdef NIGHTFALL_DEBUG
 	ClassDB::bind_method(D_METHOD("request_debug_capture", "specs"), &NightfallXrRenderer::request_debug_capture);
 	ClassDB::bind_method(D_METHOD("consume_debug_capture"), &NightfallXrRenderer::consume_debug_capture);
+	ClassDB::bind_method(D_METHOD("set_debug_hold", "mode"), &NightfallXrRenderer::set_debug_hold);
+	ClassDB::bind_method(D_METHOD("set_debug_layer_flags", "flags"), &NightfallXrRenderer::set_debug_layer_flags);
+	ClassDB::bind_method(D_METHOD("set_debug_fine", "cut"), &NightfallXrRenderer::set_debug_fine);
+	ClassDB::bind_method(D_METHOD("sample_debug_spaces"), &NightfallXrRenderer::sample_debug_spaces);
 #endif
 	ClassDB::bind_method(D_METHOD("get_warp_gpu_ms"), &NightfallXrRenderer::get_warp_gpu_ms);
 	ClassDB::bind_method(D_METHOD("set_debug_solid_color", "enabled"), &NightfallXrRenderer::set_debug_solid_color);
@@ -363,6 +367,10 @@ void NightfallXrRenderer::request_ambient_sample() {}
 PackedByteArray NightfallXrRenderer::consume_ambient_sample() { return PackedByteArray(); }
 void NightfallXrRenderer::request_debug_capture(const Array &) {}
 Array NightfallXrRenderer::consume_debug_capture() { return Array(); }
+void NightfallXrRenderer::set_debug_hold(int) {}
+void NightfallXrRenderer::set_debug_layer_flags(int) {}
+void NightfallXrRenderer::set_debug_fine(float) {}
+Dictionary NightfallXrRenderer::sample_debug_spaces() { return Dictionary(); }
 float NightfallXrRenderer::get_warp_gpu_ms() { return 0.0f; }
 void NightfallXrRenderer::set_debug_solid_color(bool) {}
 void NightfallXrRenderer::set_primary_crop(PackedFloat32Array) {}

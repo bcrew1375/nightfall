@@ -202,8 +202,8 @@ func recenter() -> void:
 	if main.comp:
 		main.comp.update_cylinder_params()
 
-# The pointer normally reaches 10 m; a room's screen can be further (the
-# a big room's can be further). Only while a room holds screens, every pointer ray
+# The pointer normally reaches ReachLimit.RAY_LENGTH; a big room's screen can
+# be further. Only while a room holds screens, every pointer ray
 # reaches past the furthest one.
 func _extend_rays() -> void:
 	var furthest := 0.0

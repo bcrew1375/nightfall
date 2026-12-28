@@ -190,6 +190,19 @@ public:
 	void request_debug_capture(const Array &p_specs);
 	Array consume_debug_capture();
 
+	// Debug builds only, for telling the stream from the display. 1 keeps drawing
+	// the last picture draw_shrunk() copied; 2 stops drawing. 0 is live.
+	void set_debug_hold(int p_mode);
+	// XrCompositionLayerSettingsFlagsFB for the primary, over the normal choice;
+	// -1 is normal. To see what each compositor filter costs and does.
+	void set_debug_layer_flags(int p_flags);
+	// Trial: draw a plain desktop at double size. 0 off, 1 keep all the detail
+	// the panel can show, less for softer.
+	void set_debug_fine(float p_cut);
+	// Where the play space and the head are in LOCAL and STAGE (x, y, z, then the
+	// quaternion), to see whether what screens are anchored to drifts.
+	Dictionary sample_debug_spaces();
+
 	// Debug: force the warp shader to output solid magenta instead of
 	// sampling the OES texture, to isolate "can the composition-layer
 	// pipeline show anything at all" from "is the OES sample broken".
@@ -554,10 +567,18 @@ private:
 	int pending_crt_mode = 0;
 	float pending_shown[2] = { 0.0f, 0.0f };
 	float pending_shrink_window = 3.0f;
+	int debug_hold = 0;
+	int debug_layer_flags = -1;
 #ifdef __ANDROID__
 	GLuint shrink_program = 0, shrink_texture = 0, shrink_fbo = 0;
 	GLint u_shrink_crop = -1, u_shrink_weight_x = -1, u_shrink_weight_y = -1;
 	bool shrink_failed = false;
+	GLuint fine_program = 0, fine_texture = 0, fine_fbo = 0;
+	GLint u_fine_axis = -1, u_fine_weights = -1;
+	bool fine_failed = false, fine_room = false;
+	float debug_fine = 0.0f;
+	int drawn_scale = 1; // render thread only: 2 when the last frame was drawn double size
+	bool draw_fine(const float *p_crop);
 	bool draw_shrunk(uint32_t p_oes_texture_id, const float *p_matrix, const float *p_crop);
 #endif
 	bool one_picture = false; // render thread only: the last frame drew only the left half
