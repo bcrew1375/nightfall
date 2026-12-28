@@ -58,6 +58,10 @@ func _init():
 	assert(levelled.origin.is_equal_approx(moved.origin))
 	assert(levelled.basis.orthonormalized().is_equal_approx(Basis(Vector3.UP, deg_to_rad(90.0))))
 
+	# Looking up and leaning the head changes nothing: still level at eye height.
+	var gazing := camera * Transform3D(Basis.from_euler(Vector3(deg_to_rad(35.0), 0, deg_to_rad(10.0))), Vector3.ZERO)
+	assert((WorkspaceStability.reset_delta(primary, gazing) * primary).is_equal_approx(moved))
+
 	# A layout saved facing the other way, with a real launch's numbers: it comes
 	# round to straight ahead, with its distance and height kept.
 	var launch := Transform3D(Basis(Vector3.UP, deg_to_rad(165.0)), Vector3(1.650482, 1.249239, 0.121429))

@@ -286,7 +286,10 @@ Array NightfallXrRenderer::consume_reference_space_changes() {
 	std::vector<Dictionary> remaining;
 	for (int i=0; i<reference_changes.size(); i++) {
 		Dictionary change=reference_changes[i];
-		if ((int64_t)change["time"] <= now) ready.append(change); else remaining.push_back(change);
+		if ((int64_t)change["time"] <= now) ready.append(change); else {
+			change["held_frames"] = (int64_t)change["held_frames"] + 1;
+			remaining.push_back(change);
+		}
 	}
 	reference_changes=remaining;
 #endif
@@ -301,6 +304,7 @@ void NightfallXrRenderer::track_reference_space_event(const void *p_event) {
 		if (change->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_STAGE && change->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL && change->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT) return;
 		Dictionary data;
 		data["time"] = (int64_t)change->changeTime;
+		data["held_frames"] = (int64_t)0;
 		data["valid"] = bool(change->poseValid);
 		data["space"] = change->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE ? "stage" : change->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL ? "local" : "local_floor";
 		const auto &p = change->poseInPreviousSpace;

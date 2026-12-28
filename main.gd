@@ -3177,7 +3177,9 @@ func _notification(what):
 		state_manager.save_state()
 		video_presentation.shutdown()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
-		if workspace_stability: workspace_stability.log_primary("Paused")
+		if workspace_stability:
+			workspace_stability.log_primary("Paused")
+			workspace_stability.save_if_due(Time.get_ticks_msec() + WorkspaceStability.SAVE_DELAY_MSEC)
 		if clipboard_sharing: clipboard_sharing.cancel()
 		# Keep Meteor's owned game/transport alive during headset handoffs.
 		var preparing_xr := welcome_screen != null and welcome_screen.retains_xr_lease_during_timing_transition()

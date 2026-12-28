@@ -6,6 +6,11 @@ var main: Node3D
 ## Origin changes waiting to be checked against where the head turns out to be,
 ## combined into one (previous-from-new, tracking space, unscaled).
 var _pending := Transform3D.IDENTITY
+## The same if the runtime reports each change the other way round, as Horizon
+## OS does: its pose is the old origin seen from the new one, not what OpenXR
+## says. Following that as written moved the screens twice as far off.
+var _pending_reversed := Transform3D.IDENTITY
+var _reports_reversed := true
 var _has_pending := false
 var _pending_since := 0
 ## The head's last tracked pose before the pending change.
@@ -53,6 +58,94 @@ static func origin_change_is_real(previous_from_new: Transform3D, before: Transf
 	var if_not := _pose_gap(before, after)
 	return if_not + FALSE_CHANGE_MARGIN >= if_moved
 
+## Which way round the runtime reported a change, judged by which one takes the
+## head from where it was to where it is. `known` when the poses can't tell:
+## the head's "before" pose is sometimes already in the new origin.
+static func is_reversed(as_written: Transform3D, reversed: Transform3D, before: Transform3D, after: Transform3D, known: bool) -> bool:
+	var written_gap := _pose_gap(as_written.affine_inverse() * before, after)
+	var reversed_gap := _pose_gap(reversed.affine_inverse() * before, after)
+	if minf(written_gap, reversed_gap) > 0.05 or absf(written_gap - reversed_gap) < 0.05: return known
+	return reversed_gap < written_gap
+
+## Holding the Meta button puts the origin exactly at the head, facing the way
+## it faces. The headset's own corrections land anywhere.
+const RECENTRE_METRES := 0.05
+const RECENTRE_ANGLE := deg_to_rad(4.0)
+
+static func is_at_origin(head: Transform3D) -> bool:
+	return Vector2(head.origin.x, head.origin.z).length() < RECENTRE_METRES \
+			and absf(atan2(head.basis.z.x, head.basis.z.z)) < RECENTRE_ANGLE
+
+## Only the floor height was corrected.
+static func is_floor_change(change: Transform3D) -> bool:
+	return Vector2(change.origin.x, change.origin.z).length() < 0.001 and absf(change.basis.get_euler().y) < 0.002
+
+## Holding the button while looking well up or down tilts the whole space, so
+## that what was up there is straight ahead. Nothing else does.
+static func is_tilted(change: Transform3D) -> bool:
+	return change.basis.y.normalized().dot(Vector3.UP) < 0.999
+
+## Which way is really up, in tracking space: not +Y while the space is tilted.
+var _up := Vector3.UP
+
+## `up` seen from the new origin. A recentre that leaves the head pitched has a
+## level origin: a tilted one has the head looking straight along it.
+static func up_after(up: Vector3, change: Transform3D, head: Transform3D) -> Vector3:
+	if is_at_origin(head) and absf(head.basis.z.normalized().y) > 0.02: return Vector3.UP
+	var now := (change.basis.orthonormalized().inverse() * up).normalized()
+	return Vector3.UP if now.dot(Vector3.UP) > 0.999 else now
+
+## The level frame at `viewer`, facing the way they face, whatever the tilt of
+## their head. Looking straight up, the top of the head points behind them;
+## straight down, ahead.
+static func level_viewer(viewer: Transform3D, up := Vector3.UP) -> Transform3D:
+	var back := viewer.basis.z.normalized().slide(up)
+	if back.length() < 0.1: back = (viewer.basis.y.normalized() * -signf(viewer.basis.z.dot(up))).slide(up)
+	back = back.normalized()
+	return Transform3D(Basis(up.cross(back), up, back), viewer.origin)
+
+## Where a screen goes to be centred on what `viewer` looks at, up or down
+## included, `distance` metres away: facing them, never rolled.
+const MAX_GAZE_PITCH := deg_to_rad(80.0)
+
+static func gaze_pose(viewer: Transform3D, distance: float) -> Transform3D:
+	var forward := -viewer.basis.z.normalized()
+	var yaw := atan2(-forward.x, -forward.z) if Vector2(forward.x, forward.z).length() > 0.01 else 0.0
+	var pitch := clampf(asin(clampf(forward.y, -1.0, 1.0)), -MAX_GAZE_PITCH, MAX_GAZE_PITCH)
+	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	return Transform3D(basis, viewer.origin - basis.z * distance)
+
+## How far a recentred screen goes: as far as it was, from the old origin when
+## the head was near it. Measured from the head alone, it would creep away: a
+## head turned aside is a little further from the screen, every time.
+static func recentre_distance(screen: Vector3, origin: Vector3, viewer: Vector3) -> float:
+	var from_origin := screen.distance_to(origin)
+	var from_viewer := screen.distance_to(viewer)
+	return from_origin if absf(from_origin - from_viewer) < 0.5 else from_viewer
+
+## The distance the primary was last centred or straightened at, and where that
+## left it. Measured afresh each time, it would creep away as the head moves.
+var _placed_distance := 0.0
+var _placed_pose := Transform3D.IDENTITY
+
+func _note_placed(primary: VRScreen, distance: float) -> void:
+	_placed_distance = distance
+	_placed_pose = primary.global_transform
+
+## `measured`, or the distance it was placed at if nobody moved it since and the
+## viewer hasn't walked off.
+func held_distance(primary: VRScreen, measured: float) -> float:
+	var held := _placed_distance > 0.0 and absf(measured - _placed_distance) < 0.5 \
+			and primary.global_transform.is_equal_approx(_placed_pose)
+	return _placed_distance if held else measured
+
+## The level frame at `viewer` facing `screen`, for the menu and keyboard, which
+## go round with the screens but stay upright.
+static func level_frame(viewer: Vector3, screen: Transform3D) -> Transform3D:
+	var back := viewer - screen.origin
+	if Vector2(back.x, back.z).length() < 0.5: back = screen.basis.z
+	return Transform3D(Basis(Vector3.UP, atan2(back.x, back.z)), viewer)
+
 ## Distance plus half a metre per radian of turn.
 static func _pose_gap(a: Transform3D, b: Transform3D) -> float:
 	var turn := absf(wrapf(a.basis.get_euler().y - b.basis.get_euler().y, -PI, PI))
@@ -66,7 +159,17 @@ func _head_pose() -> Variant:
 		return null
 	return pose.transform
 
+## Saving takes a millisecond or more, so it waits until the move has been shown.
+const SAVE_DELAY_MSEC := 500
+var _save_at := 0
+
+func save_if_due(now: int) -> void:
+	if _save_at == 0 or now < _save_at: return
+	_save_at = 0
+	if main.state_manager: main.state_manager.save_state()
+
 func process() -> void:
+	save_if_due(Time.get_ticks_msec())
 	if not main.is_xr_active or not main.native_xr_renderer:
 		return
 	var renderer = main.native_xr_renderer.renderer
@@ -87,9 +190,10 @@ func process() -> void:
 			main._log("[PLACEMENT] Ignored non-finite runtime origin change")
 			continue
 		_pending = _pending * previous_from_new
+		_pending_reversed = _pending_reversed * previous_from_new.affine_inverse()
 		_has_pending = true
 		_pending_since = Time.get_ticks_msec()
-		main._log("[PLACEMENT] Runtime reports a tracking-origin change: %s" % previous_from_new)
+		main._log("[PLACEMENT] Runtime reports a tracking-origin change, %d frames ahead: %s" % [change.get("held_frames", 0), previous_from_new])
 	var head = _head_pose()
 	_watch_tracking(head)
 	if _wake_check_at > 0 and Time.get_ticks_msec() >= _wake_check_at and head != null \
@@ -100,27 +204,44 @@ func process() -> void:
 		_take_snapshot()
 	if _has_pending:
 		# Until the pose updates it's the one from before the headset slept.
-		if head != null and Time.get_ticks_msec() - _pending_since >= SETTLE_MSEC \
-				and not (_has_head_before and head == _head_before):
+		if head != null and (recentred_now(head) or (Time.get_ticks_msec() - _pending_since >= SETTLE_MSEC \
+				and not (_has_head_before and head == _head_before))):
 			_settle_pending(head)
 	elif head != null:
 		_head_before = head
 		_has_head_before = true
 
+## Whether a pending change is plainly the Meta button, with the head already in
+## the new origin. Waiting to settle would show the screens moving twice.
+func recentred_now(head: Transform3D) -> bool:
+	return _has_pending and _wake_check_at == 0 and is_at_origin(head) and not is_floor_change(_pending)
+
 func _settle_pending(head: Transform3D) -> void:
-	var change := _pending
+	var as_written := _pending
+	var reversed := _pending_reversed
 	_pending = Transform3D.IDENTITY
+	_pending_reversed = Transform3D.IDENTITY
 	_has_pending = false
 	var before := _head_before
 	var known := _has_head_before
 	_head_before = head
 	_has_head_before = true
-	if known and not origin_change_is_real(change, before, head):
+	if known: _reports_reversed = is_reversed(as_written, reversed, before, head, _reports_reversed)
+	var change := reversed if _reports_reversed else as_written
+	# Right after waking the headset centres itself too; the wake check handles that.
+	var recentred := is_tilted(change) or (_wake_check_at == 0 and not is_floor_change(change) and (is_at_origin(head) \
+			or (known and (is_at_origin(before) or is_at_origin(change.affine_inverse() * before)))))
+	if known and not recentred and not origin_change_is_real(change, before, head):
 		main._log("[PLACEMENT] Ignored the origin change: the head went from %s to %s" % [before, head])
 		return
+	_up = up_after(_up, change, head)
 	change.origin *= XRServer.world_scale
 	var frame: Transform3D = main.xr_origin.global_transform * XRServer.get_reference_frame()
+	if recentred:
+		_recentre(frame, change, head)
+		return
 	move_workspace(correction(change, frame), "tracking origin changed")
+	if main.workspace_follow: main.workspace_follow.rebase()
 	main._log("[PLACEMENT] Preserved workspace across the origin change: the head went from %s to %s" % [before, head])
 
 ## How far away Reset puts a primary screen of ordinary size, as at startup.
@@ -139,16 +260,11 @@ func reset_target() -> float:
 static func reset_distance(width: float) -> float:
 	return clampf(width * 0.65, RESET_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 
-## The move that puts `primary` `distance` metres in front of `camera`, facing it
-## and upright. The other screens turn with it, so the arrangement is kept.
-static func reset_delta(primary: Transform3D, camera: Transform3D, distance := RESET_DISTANCE) -> Transform3D:
-	var forward := -camera.basis.z
-	forward.y = 0.0
-	if forward.length_squared() < 0.0001:
-		forward = Vector3.FORWARD
-	forward = forward.normalized()
-	var target := Transform3D(Basis(Vector3.UP, atan2(-forward.x, -forward.z)), camera.origin + forward * distance)
-	return target * primary.orthonormalized().affine_inverse()
+## The move that puts `primary` straight ahead of `camera`, `distance` metres away
+## and `height` above eye level, leaning towards them by `pitch` and sideways by
+## `roll`. The other screens go with it, so the arrangement is kept.
+static func reset_delta(primary: Transform3D, camera: Transform3D, distance := RESET_DISTANCE, height := 0.0, pitch := 0.0, roll := 0.0) -> Transform3D:
+	return level_viewer(camera) * Transform3D(Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, roll), Vector3(0, height, -distance)) * primary.orthonormalized().affine_inverse()
 
 ## A restored layout further round than this from where the viewer looks is
 ## turned to face them.
@@ -193,6 +309,29 @@ static func restore_delta(primary: Transform3D, camera: Transform3D, usual := 0.
 	var target := Transform3D(Basis(Vector3.UP, atan2(-forward.x, -forward.z)), ahead)
 	var current := Transform3D(Basis(Vector3.UP, primary.basis.get_euler().y), primary.origin)
 	return target * current.affine_inverse()
+
+## The user held the Meta button: the screens come to where they look. `change`
+## is the new origin in the old one; `head` is in the new one.
+func _recentre(frame: Transform3D, change: Transform3D, head: Transform3D) -> void:
+	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
+	if primary == null or main.get("grabbed_node") != null: return
+	if main.environment_manager and main.environment_manager.is_holding_screen():
+		main.environment_manager.recenter()
+	else:
+		# Straight ahead is where they faced when they pressed it, not now.
+		var eyes := Vector3(0, head.origin.y, 0)
+		var viewer := frame * Transform3D(Basis(Vector3.RIGHT, asin(clampf(-head.basis.z.normalized().y, -1.0, 1.0))), eyes)
+		# The screens' coordinates are still those of the old origin.
+		var screen := primary.global_transform.orthonormalized()
+		var old_viewer := frame * (change * eyes)
+		var distance := held_distance(primary, recentre_distance(screen.origin, frame * eyes, old_viewer))
+		if too_far(distance, _snapshot_distance): distance = _snapshot_distance
+		var target := gaze_pose(viewer, distance)
+		move_workspace(target * screen.affine_inverse(), "recentred", true,
+			level_frame(viewer.origin, target) * level_frame(old_viewer, screen).affine_inverse())
+		_note_placed(primary, distance)
+	if main.workspace_follow: main.workspace_follow.rebase()
+	log_primary("Recentred on the viewer")
 
 ## Saved placements are in room coordinates, so starting the app while facing
 ## another way put the screens behind the viewer (#121).
@@ -281,15 +420,41 @@ func bring_into_view(reason: String, message: String, save := true, thorough := 
 	if thorough and main.get("composition_toast"):
 		main.composition_toast.show("Screens brought back", main.xr_camera, 1.5)
 
-## Hold left ☰ (#121): the screens back in front of the viewer, as arranged and
-## within reach, with the menu and keyboard at their usual places by them.
+## How far the head leans sideways, for the screens to lean with it: level ones
+## look crooked to someone lying on their side. A slight lean is not meant.
+const MIN_HEAD_ROLL := deg_to_rad(3.0)
+
+static func head_roll(viewer: Transform3D, up := Vector3.UP) -> float:
+	var axis := viewer.basis.z.normalized()
+	var roll := level_viewer(viewer, up).basis.x.signed_angle_to(viewer.basis.x.normalized(), axis)
+	return roll if absf(roll) >= MIN_HEAD_ROLL else 0.0
+
+## Where a reset puts the screen: x metres ahead, y above eye level, leaning
+## towards the viewer by the angle z. All as it is already, so a screen in front of
+## the viewer only stops facing aside. One left far off comes back upright to its
+## own distance at eye level.
+func _reset_place(primary: VRScreen, viewer: Vector3, up: Vector3) -> Vector3:
+	var offset := primary.global_position - viewer
+	if offset.length() < ReachLimit.MIN_SCREEN_DISTANCE or too_far(offset.length(), reset_target()):
+		return Vector3(reset_target(), 0.0, 0.0)
+	var pitch := -asin(clampf(primary.global_basis.z.normalized().dot(up), -1.0, 1.0))
+	var height := offset.dot(up)
+	var distance := held_distance(primary, offset.length())
+	return Vector3(sqrt(maxf(distance * distance - height * height, 1.0)), height, pitch)
+
+## Hold left ☰ (#121): the screens straight ahead, leaning sideways as the head
+## does, at the height and up/down angle they are, as arranged and within reach,
+## with the menu and keyboard at their usual places by them.
 func reset_to_viewer() -> void:
 	if not main.is_xr_active or not is_instance_valid(main.xr_camera):
 		return
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
 	if primary == null:
 		return
-	move_workspace(reset_delta(primary.global_transform, main.xr_camera.global_transform, reset_target()), "workspace reset")
+	var camera: Transform3D = main.xr_camera.global_transform
+	var up: Vector3 = ((main.xr_origin.global_basis * XRServer.get_reference_frame().basis).orthonormalized() * _up).normalized()
+	var place := _reset_place(primary, camera.origin, up)
+	move_workspace(reset_delta(primary.global_transform, camera, place.x, place.y, place.z, head_roll(camera, up)), "workspace reset")
 	if main.state_manager:
 		for screen in main.screens:
 			main.state_manager.keep_in_reach(screen)
@@ -302,6 +467,10 @@ func reset_to_viewer() -> void:
 		if main.virtual_keyboard.visible:
 			main.virtual_keyboard._place_default()
 			main.virtual_keyboard._save_offset()
+	# All of that is level in the headset's space; when that is tilted, turn it.
+	if up.dot(Vector3.UP) < 0.999:
+		move_workspace(level_viewer(camera, up) * level_viewer(camera).affine_inverse(), "workspace levelled")
+	_note_placed(primary, primary.global_position.distance_to(camera.origin))
 	main._sync_composition_panels()
 	main._log("[PLACEMENT] Workspace reset in front of the viewer")
 	main.composition_toast.show("Screens reset", main.xr_camera, 1.5)
@@ -319,22 +488,27 @@ func log_primary(reason: String) -> void:
 ## Moves every screen, the menu, the keyboard and the remembered placements of
 ## absent monitors by `delta` (world space), keeping them where they are to each
 ## other.
-func move_workspace(delta: Transform3D, reason: String, save := true) -> void:
+## The menu and keyboard move by `panels` instead when it is given.
+func move_workspace(delta: Transform3D, reason: String, save := true, panels: Variant = null) -> void:
 	# Not main.screens.duplicate(): that array is typed, and refuses the panels.
 	var nodes: Array = []
 	nodes.append_array(main.screens)
 	for panel in [main.ui_panel_3d, main.virtual_keyboard]:
 		if is_instance_valid(panel): nodes.append(panel)
 	# Skip descendants of moved nodes: they inherit the same correction.
+	var primary: VRScreen = main.primary_screen
+	var still_placed: bool = is_instance_valid(primary) and primary.global_transform.is_equal_approx(_placed_pose)
 	for node in nodes:
 		if not is_instance_valid(node): continue
 		var inherited := false
 		for other in nodes:
 			if other != node and is_instance_valid(other) and other.is_ancestor_of(node):
 				inherited = true
-		if not inherited: node.global_transform = delta * node.global_transform
+		if not inherited: node.global_transform = (panels if panels != null and node not in main.screens else delta) * node.global_transform
+	if still_placed: _placed_pose = primary.global_transform
+	# A late frame here shows the old picture once more from the new origin: a jump.
 	for screen in main.screens:
-		screen.apply_curvature()
+		if screen.needs_reshape(): screen.apply_curvature()
 	if main.comp.in_use: main.comp.update_cylinder_params()
 	# Placements for temporarily absent monitors use the same scene frame.
 	if main.state_manager:
@@ -346,6 +520,6 @@ func move_workspace(delta: Transform3D, reason: String, save := true) -> void:
 			placement["pos"] = [t.origin.x, t.origin.y, t.origin.z]
 			var angles := t.basis.get_euler()
 			placement["rot"] = [angles.x, angles.y, angles.z]
-		if save: main.state_manager.save_state()
+		if save: _save_at = Time.get_ticks_msec() + SAVE_DELAY_MSEC
 	if main.xr_interaction: main.xr_interaction.cancel_transient_interactions(reason)
 	main._sync_composition_panels()

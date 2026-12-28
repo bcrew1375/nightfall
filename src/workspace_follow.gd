@@ -46,6 +46,13 @@ func unpin(reason: String) -> void:
 	if main.state_manager: main.state_manager.save_state()
 	if reason == "pin button": main.composition_toast.show("Screens stay here", main.xr_camera, 1.5)
 
+## The tracking origin moved and the workspace with it: carry on from here.
+func rebase() -> void:
+	if not pinned or not is_instance_valid(main.xr_camera): return
+	_yaw = head_yaw(main.xr_camera.global_transform)
+	_anchor = anchor(main.xr_camera.global_position, _yaw)
+	_turning = false
+
 func process(delta: float) -> void:
 	if not pinned: return
 	if not main.is_streaming:

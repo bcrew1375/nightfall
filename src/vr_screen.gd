@@ -610,6 +610,13 @@ func _apply_sphere_mesh() -> void:
 	update_shader_for_mesh()
 	set_collision_curved(patch.verts, indices)
 
+## Whether the curve was built for another radius. Moving a screen doesn't change
+## its shape, and rebuilding it takes half a frame on the headset.
+func needs_reshape() -> bool:
+	if is_flat(): return false
+	var radius := placement_radius if on_sphere() else get_cylinder_radius()
+	return absf(built_radius - radius) > radius * 0.01
+
 func apply_curvature():
 	var ms = mesh_size
 	if on_sphere():
