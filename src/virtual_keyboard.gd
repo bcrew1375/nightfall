@@ -574,6 +574,10 @@ func _place_default():
 	var offset = Vector3(0, -0.7, 0.6)
 	global_position = main.primary_screen.global_position + main.primary_screen.global_transform.basis * offset
 	var cam_pos = main.xr_camera.global_position
+	# By a far screen it would be out of reach: in front of the viewer instead,
+	# where it sits by a screen 2.16 m away.
+	if global_position.distance_to(cam_pos) > main.UI_MAX_REACH:
+		global_position = cam_pos + Basis(Vector3.UP, main.xr_camera.global_rotation.y) * Vector3(0, -0.7, -1.56)
 	var to_cam = (cam_pos - global_position).normalized()
 	rotation.y = atan2(to_cam.x, to_cam.z)
 	rotation.x = -PI / 4.0

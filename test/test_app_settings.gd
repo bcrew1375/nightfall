@@ -29,6 +29,7 @@ func _test_browser_resolution() -> void:
 
 func _test_display_defaults() -> void:
 	var settings := AppSettings.new()
+	assert(settings.text_smoothing)
 	assert(settings.bezel_enabled)
 	assert(settings.passthrough_enabled)
 	assert(settings.background_mode == 0)
@@ -80,6 +81,7 @@ func _test_platform_policy() -> void:
 func _test_app_persistence_round_trip() -> void:
 	var source := AppSettings.new()
 	source.bezel_enabled = false
+	source.text_smoothing = false
 	source.browser_resolution = 1
 	source.passthrough_enabled = true
 	source.background_mode = 2
@@ -149,6 +151,7 @@ func _test_app_persistence_round_trip() -> void:
 	assert(loaded.android_audio_output == 1)
 	assert(loaded.browser_resolution == 1)
 	assert(not loaded.bezel_enabled)
+	assert(not loaded.text_smoothing)
 	assert(loaded.passthrough_enabled)
 	assert(loaded.background_mode == 2)
 	assert(loaded.sharpen_mode == 7)
@@ -358,6 +361,7 @@ func _test_display_reset() -> void:
 	var settings := AppSettings.new()
 	settings.bezel_enabled = false
 	settings.passthrough_enabled = false
+	settings.text_smoothing = false
 	settings.background_mode = 3
 	settings.sharpen_mode = 7
 	settings.brightness_pct = 20
@@ -367,6 +371,7 @@ func _test_display_reset() -> void:
 	settings.ambient_color = 5
 
 	settings.reset_display()
+	assert(settings.text_smoothing)
 	assert(settings.bezel_enabled)
 	assert(settings.passthrough_enabled)
 	assert(settings.background_mode == 0)

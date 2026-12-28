@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "Metin, PC monitörünün kendi çözünürlüğünde en nettir.",
 	"Extended Bitrate": "Geniş bit hızı",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "Masaüstü ve PCVR sınırlarını ikiye katlar. Hızlı ağ ve kod çözme gerekir.",
 	"Default Res": "Varsayılan çözünürlük",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "Ortam ışığı yoğunluğu",
 	"Adjust ambient lighting strength.": "Ortam ışığının gücünü ayarlayın.",
 	"Grid Spacing": "Izgara aralığı",
+	"Text Smoothing": "Metin yumuşatma",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "Küçültülmüş gösterilen 2B masaüstündeki küçük yazıları sabitler.",
+	"Screen Distance": "Ekran mesafesi",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Aynı görünen boyutta daha yakın veya uzak. Yaklaşık 8 m küçük metni sabitler.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Izgara nokta aralığı. Yavaş sürükleme buna yapışır.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

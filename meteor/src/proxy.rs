@@ -935,7 +935,7 @@ mod tests {
     /// A fake Sunshine that echoes on its HTTP (TCP) and video (UDP) ports.
     #[tokio::test]
     async fn forwards_tcp_and_udp_both_ways() {
-        let map = PortMap::new(31989, 1000).unwrap();
+        let map = PortMap::new(17989, 1000).unwrap();
         let http = PortMap::channel("http");
         let video = PortMap::channel("video");
 
@@ -997,7 +997,7 @@ mod tests {
 
     #[tokio::test]
     async fn multipath_secondary_can_reconnect_with_a_new_token() {
-        let map = PortMap::new(37989, 1000).unwrap();
+        let map = PortMap::new(23989, 1000).unwrap();
         let video = PortMap::channel("video");
         let host = UdpSocket::bind(("127.0.0.1", map.sunshine(video))).await.unwrap();
         let destination: SocketAddr = format!("127.0.0.1:{}", map.meteor(video)).parse().unwrap();
@@ -1038,7 +1038,7 @@ mod tests {
 
     #[tokio::test]
     async fn multipath_owner_token_change_revokes_old_secondary() {
-        let map = PortMap::new(39989, 1000).unwrap();
+        let map = PortMap::new(25989, 1000).unwrap();
         let video = PortMap::channel("video");
         let host = UdpSocket::bind(("127.0.0.1", map.sunshine(video))).await.unwrap();
         let destination: SocketAddr = format!("127.0.0.1:{}", map.meteor(video)).parse().unwrap();
@@ -1065,7 +1065,7 @@ mod tests {
 
     #[tokio::test]
     async fn multipath_non_ping_does_not_keep_secondary_alive() {
-        let map = PortMap::new(41989, 1000).unwrap();
+        let map = PortMap::new(27989, 1000).unwrap();
         let video = PortMap::channel("video");
         let host = UdpSocket::bind(("127.0.0.1", map.sunshine(video))).await.unwrap();
         let destination: SocketAddr = format!("127.0.0.1:{}", map.meteor(video)).parse().unwrap();
@@ -1113,7 +1113,7 @@ mod tests {
 
     #[tokio::test]
     async fn multipath_sends_every_packet_to_each_path_of_a_client() {
-        let map = PortMap::new(33989, 1000).unwrap();
+        let map = PortMap::new(19989, 1000).unwrap();
         let video = PortMap::channel("video");
 
         // Sunshine stand-in: remembers who pinged it, then streams to that one peer.
@@ -1166,7 +1166,7 @@ mod tests {
 
     #[tokio::test]
     async fn multipath_stops_sending_to_a_path_that_went_quiet() {
-        let map = PortMap::new(35989, 1000).unwrap();
+        let map = PortMap::new(21989, 1000).unwrap();
         let video = PortMap::channel("video");
         let sunshine = Arc::new(UdpSocket::bind(("127.0.0.1", map.sunshine(video))).await.unwrap());
         let peer = Arc::new(std::sync::Mutex::new(None));

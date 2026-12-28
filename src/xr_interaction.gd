@@ -1367,7 +1367,7 @@ func handle_grab():
 	if main.grabbed_node is VRScreen and main.grabbed_node.room_held and main.environment_manager:
 		_turn_room(target)
 		return
-	var reachable := ReachLimit.clamp_position(target, cam_pos)
+	var reachable := ReachLimit.clamp_position(target, cam_pos, ReachLimit.limit_for(main.grabbed_node))
 	if not reachable.is_equal_approx(target):
 		# Held at the limit: move the start so pulling back answers at once.
 		main.grab_start_node_pos = reachable - moved

@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- The picture test/quest_native_fidelity.py measures. Open it on the streamed
+     monitor and click: it goes full screen, one canvas pixel per monitor pixel. -->
+<meta charset="utf-8"><title>Nightfall fidelity pattern</title>
+<style>
+html, body { margin: 0; height: 100%; background: #404040; color: #fff; font: 28px sans-serif; overflow: hidden }
+canvas { position: fixed; left: 0; top: 0; display: none }
+p { padding: 2em }
+:fullscreen { cursor: none } :fullscreen canvas { display: block } :fullscreen p { display: none }
+</style>
+<p>Click anywhere to show the Nightfall test pattern full screen. Press Esc to close it.</p>
+<canvas></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+function draw() {
+  const W = Math.round(innerWidth * devicePixelRatio), H = Math.round(innerHeight * devicePixelRatio)
+  canvas.width = W; canvas.height = H
+  canvas.style.width = innerWidth + 'px'; canvas.style.height = innerHeight + 'px'
+  const c = canvas.getContext('2d')
+  // Positions are on a 1920x1080 grid; lines are single monitor pixels.
+  const box = (colour, x, y, w, h) => {
+    const l = Math.round(x * W / 1920), t = Math.round(y * H / 1080)
+    c.fillStyle = colour
+    c.fillRect(l, t, Math.round((x + w) * W / 1920) - l, Math.round((y + h) * H / 1080) - t)
+  }
+  box('#404040', 0, 0, 1920, 1080)
+  for (let i = 0; i < 12; i++) {
+    const v = 255 - 20 * i
+    c.strokeStyle = `rgb(${v},${v},${v})`; c.lineWidth = 1
+    c.strokeRect(i + .5, i + .5, W - 1 - 2 * i, H - 1 - 2 * i)
+  }
+  box('#f00', 480, 120, 480, 320); box('#0f0', 960, 120, 480, 320)
+  box('#f00', 120, 460, 300, 80); box('#0f0', 120, 540, 300, 80)
+  for (let i = -12; i < 12; i++) {
+    c.fillStyle = i & 1 ? '#fff' : '#000'
+    c.fillRect(W / 2 + i, Math.round(460 * H / 1080), 1, Math.round(300 * H / 1080))
+  }
+  for (let i = 0; i < 17; i++) {
+    const v = Math.min(255, i * 16)
+    box(`rgb(${v},${v},${v})`, 144 + 96 * i, 800, 96, 200)
+  }
+}
+onclick = () => document.documentElement.requestFullscreen()
+onresize = document.onfullscreenchange = draw
+draw()
+</script>

@@ -9,6 +9,8 @@ containerised `python3` can't see ffmpeg, gamescope or the GPU.
 | You changed | Run | Needs |
 |---|---|---|
 | Meteor Rust code, GDScript logic | `tools/verify.py unit` | nothing |
+| Shaders that draw the stream, compatibility or native XR | `tools/verify.py fidelity` | a display or Xvfb, Mesa |
+| The native renderer's real output, pixel by pixel | `test/quest_native_fidelity.py` | a debug APK streaming; a person to open `test/native_fidelity_pattern.html` full screen on the streamed monitor |
 | Host depth: decode, pacing, models (`meteor/src/depth*.rs`, `vda*.rs`, `ncnn.rs`) | `tools/verify.py depth` | NVIDIA GPU, ncnn |
 | Menus, welcome, settings, panel placement, anything you'd click | `tools/verify.py ui` | gamescope, GPU |
 | Anything that only happens on the Quest (Android, OpenXR, passthrough) | `tools/verify.py quest` | headset on adb, a dev build |

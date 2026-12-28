@@ -2,6 +2,7 @@
 """One entry point for checking Nightfall and Meteor without a person in the headset.
 
   verify.py unit      Meteor's Rust tests and the GDScript suite (no GPU)
+  verify.py fidelity  rendered shader fixtures, compatibility and native XR (Xvfb or a display)
   verify.py depth     Meteor host depth keeps up with a jittery 72 fps stream (GPU)
   verify.py ui        the app on this PC, in a headless gamescope, driven via its
                       dev bridge: welcome, menu reach, tabs, screenshots (GPU)
@@ -112,6 +113,26 @@ def check_unit(check, args):
     code, text = run_logged(check, 'gdscript', ['bash', 'test/run_gdscript_tests.sh'], 1800, env=env)
     check.metrics['gdscript_ok'] = code == 0
     check.expect(code == 0, 'GDScript tests failed: see gdscript.log')
+
+
+def check_fidelity(check, args):
+    command = [GODOT, '--xr-mode', 'off', '--audio-driver', 'Dummy', '--rendering-method',
+               'gl_compatibility', '-s', 'test/render_fidelity.gd', '--', str(check.dir.resolve())]
+    if not os.environ.get('DISPLAY'):
+        command = ['xvfb-run', '-a', *command]
+    code, text = run_logged(check, 'fidelity', command, 120)
+    for image in sorted(check.dir.glob('*.png')):
+        check.artifact(image)
+    report = re.search(r'^FIDELITY (.+)$', text, re.M)
+    if report:
+        check.metrics.update(json.loads(report[1]))
+    check.expect(code == 0 and report and not re.search(r'(SHADER|SCRIPT) ERROR:', text),
+                 'rendered shader checks failed or incomplete: see fidelity.log')
+    code, text = run_logged(check, 'native', [sys.executable, 'test/native_sampling_fidelity.py'], 120)
+    report = re.search(r'^NATIVE (.+)$', text, re.M)
+    if report:
+        check.metrics['native'] = json.loads(report[1])
+    check.expect(code == 0 and report, 'native XR shader checks failed or incomplete: see native.log')
 
 
 # --- depth ---------------------------------------------------------------
@@ -295,7 +316,7 @@ def check_quest(check, args):
         return
     adb.shell('am broadcast -a com.oculus.vrpowermanager.prox_close')
     check.notes.append('proximity sensor set to "worn"; `tools/quest.py sleep` undoes it')
-    quest.launch(adb, quest.PACKAGE, fresh=args.fresh)
+    quest.launch(adb, args.package, fresh=args.fresh)
     adb.run('forward', f'tcp:{nf.PORT}', f'tcp:{nf.PORT}')
     deadline = time.monotonic() + 40
     reply = None
@@ -376,7 +397,7 @@ def check_stream(check, args):
     adb = quest.Adb(args.serial)
     adb.shell('am broadcast -a com.oculus.vrpowermanager.prox_close')
     adb.shell('setprop debug.oculus.guardian_pause 0')
-    quest.launch(adb, quest.PACKAGE, fresh=args.fresh)
+    quest.launch(adb, args.package, fresh=args.fresh)
     adb.run('forward', f'tcp:{nf.PORT}', f'tcp:{nf.PORT}')
     time.sleep(2)
     started = False
@@ -617,7 +638,7 @@ def headset_bridge(args):
     adb = quest.Adb(args.serial)
     adb.shell('am broadcast -a com.oculus.vrpowermanager.prox_close')
     adb.shell('setprop debug.oculus.guardian_pause 0')
-    quest.launch(adb, quest.PACKAGE, fresh=False)
+    quest.launch(adb, args.package, fresh=False)
     adb.run('forward', f'tcp:{nf.PORT}', f'tcp:{nf.PORT}')
     time.sleep(2)
     return adb
@@ -692,7 +713,7 @@ def check_e2e(check, args):
                      f"p95 draw-to-Meteor latency {result['latency_ms_p95']} ms (limit {args.max_latency_ms})")
 
 
-CHECKS = {'unit': check_unit, 'depth': check_depth, 'ui': check_ui, 'quest': check_quest,
+CHECKS = {'unit': check_unit, 'fidelity': check_fidelity, 'depth': check_depth, 'ui': check_ui, 'quest': check_quest,
           'stream': check_stream, 'pcvr': check_pcvr, 'xr': check_xr, 'e2e': check_e2e}
 
 
@@ -711,6 +732,7 @@ def main(argv=None):
     ui = parser.add_argument_group('ui and quest')
     ui.add_argument('--max-reach', type=float, default=2.5)
     ui.add_argument('--serial')
+    ui.add_argument('--package', default=quest.PACKAGE, help='quest/stream/e2e: the installed app to test')
     ui.add_argument('--fresh', action='store_true', help='quest: restart the app first')
     ui.add_argument('--settle', type=float, default=10.0, help='stream: seconds before sampling')
     ui.add_argument('--server', help='stream/e2e: the server to choose first, as the server list shows it')

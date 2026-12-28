@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "與電腦顯示器解析度相同時，畫面最清晰。",
 	"Extended Bitrate": "擴充位元率",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "將桌面和PCVR的位元率上限加倍。需要高速網路與解碼能力。",
 	"Default Res": "預設解析度",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "環境光強度",
 	"Adjust ambient lighting strength.": "調整環境光強度。",
 	"Grid Spacing": "網格間距",
+	"Text Smoothing": "細節平滑",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "讓較小顯示的2D桌面上的細節更穩定。",
+	"Screen Distance": "螢幕距離",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "顯示大小不變，僅調整螢幕距離。8 m 左右時細節更穩定。",
 	"Grid point spacing. Slow drags and resizes snap to it.": "網格點間距。緩慢拖曳時會吸附到網格。",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "Text ist in der eigenen Auflösung des PC-Monitors am schärfsten.",
 	"Extended Bitrate": "Erweiterte Bitrate",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "Doppelte Desktop-/PCVR-Bitrate. Benötigt schnelles Netz und Decoding.",
 	"Default Res": "Standardauflösung",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "Umgebungslichtstärke",
 	"Adjust ambient lighting strength.": "Stärke des Umgebungslichts anpassen.",
 	"Grid Spacing": "Rasterabstand",
+	"Text Smoothing": "Textglättung",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "Beruhigt kleinen Text auf einem verkleinert gezeigten 2D-Desktop.",
+	"Screen Distance": "Bildschirmabstand",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Näher oder weiter, gleiche scheinbare Größe. Um 8 m wird kleiner Text ruhig.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Abstand der Rasterpunkte. Langsames Ziehen und Skalieren rastet ein.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

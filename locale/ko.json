@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "PC 모니터와 같은 해상도에서 가장 선명합니다.",
 	"Extended Bitrate": "비트레이트 확장",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "데스크톱과 PCVR 한도를 두 배로 늘립니다. 빠른 네트워크와 디코딩이 필요합니다.",
 	"Default Res": "기본 해상도",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "주변 조명 강도",
 	"Adjust ambient lighting strength.": "주변 조명의 강도를 조절합니다.",
 	"Grid Spacing": "그리드 간격",
+	"Text Smoothing": "작은 문자 안정화",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "작게 표시되는 2D 데스크톱의 작은 문자를 안정화합니다.",
+	"Screen Distance": "화면 거리",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "보이는 크기는 그대로 두고 거리만 조정합니다. 약 8 m에서 작은 문자가 안정됩니다.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "그리드 점 간격. 천천히 끌면 여기에 맞춰집니다.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

@@ -63,6 +63,8 @@ var right_trigger: int = -1
 var left_trigger_centered: bool = false
 var right_trigger_centered: bool = false
 var android_axes: Array = []
+# Android's ID for this connection of the pad; a reconnected pad gets a new one.
+var android_id: int = -1
 
 # info: one entry of GamepadInfo.describe()'s JSON array.
 static func from_android_info(info: Dictionary) -> ControllerLayout:
@@ -70,6 +72,7 @@ static func from_android_info(info: Dictionary) -> ControllerLayout:
 	layout.name = str(info.get("name", ""))
 	layout.vendor = int(info.get("vendor", 0))
 	layout.product = int(info.get("product", 0))
+	layout.android_id = int(info.get("id", -1))
 	var index_of := {}
 	var min_of := {}
 	var axes: Array = info.get("axes", [])

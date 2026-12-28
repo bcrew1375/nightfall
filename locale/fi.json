@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "Teksti on terävintä PC:n näytön omalla tarkkuudella.",
 	"Extended Bitrate": "Laajennettu bittinopeus",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "Kaksinkertaiset työpöytä- ja PCVR-rajat. Vaatii nopean verkon ja purun.",
 	"Default Res": "Oletustarkkuus",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "Ympäristövalon voimakkuus",
 	"Adjust ambient lighting strength.": "Säädä ympäristövalon voimakkuutta.",
 	"Grid Spacing": "Ruudukon väli",
+	"Text Smoothing": "Tekstin pehmennys",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "Vakauttaa pienen tekstin pienennettynä näkyvällä 2D-työpöydällä.",
+	"Screen Distance": "Näytön etäisyys",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Lähemmäs tai kauemmas, sama näkyvä koko. Noin 8 m vakauttaa tekstiä.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Ruudukon pisteväli. Hidas veto ja koon muutos tarttuvat siihen.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

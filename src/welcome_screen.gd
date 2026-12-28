@@ -432,6 +432,7 @@ func build_welcome_screen(parent: Node):
 	settings_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	settings_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	settings_btn.text = "Select Monitor"
+	settings_btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	settings_btn.visible = false
 	var settings_gap = Control.new()
 	settings_gap.name = "ConnectionSettingsGap"
@@ -938,7 +939,9 @@ func update_welcome_info():
 			if ip_label: ip_label.text = ""
 		if change_btn: change_btn.visible = true
 		if spacer1: spacer1.visible = true
-		if settings_btn: settings_btn.visible = true
+		if settings_btn:
+			settings_btn.visible = true
+			settings_btn.text = connection_settings.open_button_text(main.settings.host, main.resolutions)
 		if settings_gap: settings_gap.visible = true
 		if spacer2: spacer2.visible = true
 		var has_mac = not _get_host_mac(saved_ip).is_empty()

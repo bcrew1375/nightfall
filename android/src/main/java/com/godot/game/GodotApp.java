@@ -651,6 +651,7 @@ public class GodotApp extends GodotActivity {
 	public void onGodotMainLoopStarted() {
 		super.onGodotMainLoopStarted();
 		runOnUiThread(updateWindowAppearance);
+		runOnUiThread(() -> GamepadChangeFilter.install(this, getGodot()));
 	}
 
 	@Override

@@ -30,7 +30,6 @@ func shape() -> int:
 ## 100% bends tighter than a surface centred on the viewer.
 const LOOSEST_CURVE := 3.0
 const TIGHTEST_CURVE := 0.76
-const MAX_RADIUS := ReachLimit.MAX_DISTANCE # Every screen on the surface stays in reach.
 
 ## The surface radius per metre of viewing distance for a Grid Curve percentage.
 ## Curvature (1 / radius) changes evenly along the slider.
@@ -51,7 +50,7 @@ func radius() -> float:
 			_radius = primary.placement_radius # Keep the arrangement's own sphere.
 		elif is_instance_valid(main.xr_camera):
 			var distance := primary.global_position.distance_to(main.xr_camera.global_position)
-			_radius = clampf(distance * curve_factor(main.settings.placement_grid_curve), 0.5, MAX_RADIUS)
+			_radius = clampf(distance * curve_factor(main.settings.placement_grid_curve), 0.5, ReachLimit.max_surface_radius(distance))
 		else:
 			_radius = 2.0
 		if primary.surface != current:
@@ -223,7 +222,7 @@ func ray_grid_point(from: Vector3, point: Vector3) -> Variant:
 ## surface (its centre, in surface coordinates): centred on the pointer, its
 ## corner nearest the primary on the lattice, as a dragged screen snaps. If
 ## that overlaps a screen, the nearest spot edge to edge with one instead.
-## null if the ray misses the surface.
+## null if the ray misses the surface or no candidate fits.
 func drop_centre(from: Vector3, point: Vector3, size: Vector2, exclude: VRScreen = null) -> Variant:
 	var hit = ray_grid_point(from, point)
 	if hit == null: return null
@@ -239,12 +238,15 @@ func drop_centre(from: Vector3, point: Vector3, size: Vector2, exclude: VRScreen
 	corner = Vector3(offset.x + roundf((corner.x - offset.x) / steps.x) * steps.x,
 		offset.y + roundf((corner.y - offset.y) / steps.y) * steps.y, 0.0)
 	var base := corner - Vector3(signs.x * half.x, signs.y * half.y, 0.0)
+	var r := radius()
+	var h := straight()
+	base.y = ScreenPlacementGrid.clamp_sphere_centre_y(base.y, half.y, r, h)
 	var others: Array = []
 	for screen in main.screens:
 		if screen == exclude or not is_instance_valid(screen) or not screen.visible: continue
 		if screen != main.primary_screen and not screen.on_surface(): continue
 		others.append({"centre": screen_centre(screen), "half": Vector2(screen.mesh_size) * 0.5})
-	if _drop_free(base, half, others): return base
+	if _drop_free(base, half, others, r): return base
 	var candidates: Array = []
 	for other in others:
 		var c: Vector3 = other.centre
@@ -261,19 +263,24 @@ func drop_centre(from: Vector3, point: Vector3, size: Vector2, exclude: VRScreen
 		candidates.append(Vector3(c.x, c.y - oh.y - half.y, 0))
 	var best = null
 	var best_distance := INF
-	for candidate in candidates:
-		var distance := Vector2(candidate.x - hit.x, candidate.y - hit.y).length_squared()
-		if distance < best_distance and _drop_free(candidate, half, others):
+	for candidate: Vector3 in candidates:
+		candidate.y = ScreenPlacementGrid.clamp_sphere_centre_y(candidate.y, half.y, r, h)
+		var distance := Vector2(_arc_delta(candidate.x - hit.x, r), candidate.y - hit.y).length_squared()
+		if distance < best_distance and _drop_free(candidate, half, others, r):
 			best = candidate
 			best_distance = distance
-	return best if best != null else base
+	return best
 
-static func _drop_free(centre: Vector3, half: Vector3, others: Array) -> bool:
+## Grid x is arc length, so the two ends of the map meet behind the viewer.
+static func _arc_delta(dx: float, r: float) -> float:
+	return wrapf(dx, -PI * r, PI * r)
+
+static func _drop_free(centre: Vector3, half: Vector3, others: Array, r: float) -> bool:
 	const EDGE := 0.005 # Screens meeting edge to edge don't overlap.
 	for other in others:
 		var c: Vector3 = other.centre
 		var oh: Vector2 = other.half
-		if absf(centre.x - c.x) < half.x + oh.x - EDGE and absf(centre.y - c.y) < half.y + oh.y - EDGE:
+		if absf(_arc_delta(centre.x - c.x, r)) < half.x + oh.x - EDGE and absf(centre.y - c.y) < half.y + oh.y - EDGE:
 			return false
 	return true
 
@@ -324,7 +331,10 @@ func set_curve(percent: int) -> void:
 	var centres := {}
 	for screen in main.screens:
 		if screen != primary and is_instance_valid(screen) and screen.surface == current: centres[screen] = screen_centre(screen)
-	primary.placement_radius = clampf(primary.placement_radius * curve_factor(main.settings.placement_grid_curve) / curve_factor(old), 0.5, MAX_RADIUS)
+	var widest := primary.placement_radius
+	if is_instance_valid(main.xr_camera):
+		widest = maxf(widest, ReachLimit.max_surface_radius(primary.global_position.distance_to(main.xr_camera.global_position)))
+	primary.placement_radius = clampf(primary.placement_radius * curve_factor(main.settings.placement_grid_curve) / curve_factor(old), 0.5, widest)
 	_radius_key = []
 	var r := radius()
 	primary.surface_inset = primary.panel_inset_now()
@@ -354,6 +364,10 @@ func reshape() -> void:
 		if screen != main.primary_screen and (screen.has_meta(&"placement_grid_owned") or screen.on_surface()):
 			adhere(screen)
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
+
+## Every screen on the surface was scaled with it: read its radius again.
+func surface_resized() -> void:
+	_radius_key = []
 
 ## The primary was moved. With nothing else on the surface yet, re-centre the
 ## surface on the viewer at the primary's new distance.

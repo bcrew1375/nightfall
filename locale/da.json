@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "Tekst er skarpest i pc-skærmens egen opløsning.",
 	"Extended Bitrate": "Udvidet bitrate",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "Fordobl grænser for skrivebord og PCVR. Kræver hurtigt net og afkodning.",
 	"Default Res": "Standardopløsning",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "Lysintensitet",
 	"Adjust ambient lighting strength.": "Juster omgivelseslysets styrke.",
 	"Grid Spacing": "Gitterafstand",
+	"Text Smoothing": "Tekstudjævning",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "Gør lille tekst rolig på et 2D-skrivebord, der vises formindsket.",
+	"Screen Distance": "Skærmafstand",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Tættere på eller længere væk, samme synlige størrelse. Ca. 8 m gør tekst rolig.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Afstand mellem gitterpunkter. Langsom træk og skalering fastgøres.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

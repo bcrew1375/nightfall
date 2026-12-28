@@ -12,6 +12,8 @@ var welcome: RefCounted
 var _host_label: Label
 var _choices: VBoxContainer
 var _virtual_box: VBoxContainer
+var _stream_box: VBoxContainer
+var _stream_size_button: Button
 var _size_button: Button
 var _rate_button: Button
 var _monitor_rate_row: HBoxContainer
@@ -59,6 +61,21 @@ static func last_stream_text(last: Dictionary, known: Array) -> String:
 				name = TranslationServer.translate("Monitor %d") % (index + 1)
 	return TranslationServer.translate("Last stream: %s") % ("%s   %s" % [name, size])
 
+## Whether the stream's size is the user's to pick: this PC hasn't reported its
+## monitors, so the app can't match them (plain Sunshine).
+static func picks_stream_size(host: HostSettings) -> bool:
+	return not host.is_polaris_host and host.known_monitors.is_empty()
+
+static func size_text(size: Vector2i) -> String:
+	return "%d × %d" % [size.x, size.y]
+
+## The start page's button, which names the size when it's the user's to pick.
+static func open_button_text(host: HostSettings, resolutions: Array) -> String:
+	var text := String(TranslationServer.translate("Select Monitor"))
+	if picks_stream_size(host) and host.start_screen != StartScreen.VIRTUAL:
+		text += "   " + size_text(resolutions[host.resolution_idx])
+	return text
+
 func build(parent: Node) -> void:
 	var screen := VBoxContainer.new()
 	screen.name = "ConnectionScreen"
@@ -80,6 +97,18 @@ func build(parent: Node) -> void:
 	_choices.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(_choices)
 	_spacer(screen, 12)
+	_stream_box = VBoxContainer.new()
+	_stream_box.name = "StreamSize"
+	_stream_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_stream_box.add_theme_constant_override("separation", 8)
+	_stream_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(_stream_box)
+	var stream_sizes := _row(_stream_box)
+	_label(stream_sizes, "Resolution", 24).custom_minimum_size = Vector2(240, 0)
+	_stream_size_button = _button(stream_sizes, "", _next_stream_size)
+	_stream_size_button.name = "StartStreamSize"
+	_stream_size_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_label(_stream_box, "Text is sharpest at your PC monitor's own resolution.", 20, 0.6)
 	_virtual_box = VBoxContainer.new()
 	_virtual_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_virtual_box.add_theme_constant_override("separation", 8)
@@ -131,6 +160,8 @@ func refresh() -> void:
 		button.set_pressed_no_signal(entry.id == selected)
 		_mark_selected(button)
 	_virtual_box.visible = selected == StartScreen.VIRTUAL
+	_stream_box.visible = selected != StartScreen.VIRTUAL and picks_stream_size(host)
+	_stream_size_button.text = size_text(main.resolutions[host.resolution_idx])
 	var size: Vector2i = host.start_virtual_size
 	_size_button.text = TranslationServer.translate("Same as the PC's monitor") if size == Vector2i.ZERO else "%d × %d" % [size.x, size.y]
 	_rate_button.text = "%d Hz" % host.stream_fps
@@ -165,6 +196,10 @@ func _next_size() -> void:
 	var host = welcome.main.settings.host
 	var index := VIRTUAL_SIZES.find(host.start_virtual_size)
 	host.start_virtual_size = VIRTUAL_SIZES[(index + 1) % VIRTUAL_SIZES.size()]
+	_save()
+
+func _next_stream_size() -> void:
+	welcome.main.settings_controller.cycle_resolution()
 	_save()
 
 func _next_rate() -> void:

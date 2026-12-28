@@ -13,7 +13,8 @@ uniform int color_matrix_type = 1;
 uniform int color_range = 0;
 uniform sampler2D main_texture : source_color, filter_linear, repeat_disable;
 uniform vec4 uv_region = vec4(0.0, 0.0, 1.0, 1.0);
-uniform vec2 tile_inset = vec2(0.002);
+#define NIGHTFALL_DEPTH_INPUT
+#include "res://src/shaders/stream_sampling.gdshaderinc"
 
 // A 4x4 box filter avoids aliasing when reducing a full desktop frame to a
 // 192-384px model input. The pass itself is small, so these taps are much
@@ -28,39 +29,8 @@ vec3 yuv_to_rgb(vec2 uv) {
 		return texture(tex_y, uv).rgb;
 	}
 
-	float y_raw = texture(tex_y, uv).r;
-	float u_raw = 0.5;
-	float v_raw = 0.5;
-
-	if (yuv_mode == 1) {
-		ivec2 tex_size = textureSize(tex_u, 0);
-		int cx = int(uv.x * float(tex_size.x / 2));
-		int cy = int(uv.y * float(tex_size.y));
-		cx = clamp(cx, 0, tex_size.x / 2 - 1);
-		cy = clamp(cy, 0, tex_size.y - 1);
-		u_raw = texelFetch(tex_u, ivec2(cx * 2, cy), 0).r;
-		v_raw = texelFetch(tex_u, ivec2(cx * 2 + 1, cy), 0).r;
-	} else if (yuv_mode == 2) {
-		vec2 uv_val = texture(tex_u, uv).rg;
-		u_raw = uv_val.r;
-		v_raw = uv_val.g;
-	} else if (yuv_mode == 3) {
-		u_raw = texture(tex_u, uv).r;
-		v_raw = texture(tex_v, uv).r;
-	}
-
-	float y;
-	float u;
-	float v;
-	if (color_range == 0) {
-		y = (y_raw - 16.0 / 255.0) * (255.0 / 219.0);
-		u = (u_raw - 128.0 / 255.0) * (255.0 / 224.0);
-		v = (v_raw - 128.0 / 255.0) * (255.0 / 224.0);
-	} else {
-		y = y_raw;
-		u = u_raw - 0.5;
-		v = v_raw - 0.5;
-	}
+	vec3 yuv = stream_yuv(uv);
+	float y = yuv.x, u = yuv.y, v = yuv.z;
 
 	vec3 rgb = vec3(0.0);
 	if (color_matrix_type == 1) {
@@ -77,10 +47,6 @@ vec3 yuv_to_rgb(vec2 uv) {
 		rgb.b = y + 1.772 * u;
 	}
 	return rgb;
-}
-
-vec2 to_frame_uv(vec2 tile_uv) {
-	return uv_region.xy + clamp(tile_uv, tile_inset, vec2(1.0) - tile_inset) * uv_region.zw;
 }
 
 vec3 sample_stream(vec2 uv) {

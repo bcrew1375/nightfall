@@ -15,6 +15,7 @@ here does not mean its entire original implementation is unfinished.
 | [Virtual-monitor transitions](virtual-monitor-transition-speed.md) | Readiness-based restart and layout-preservation changes; live headset/Windows acceptance pending. |
 | [Repository cleanup](repository-cleanup.md) | Dependency narrowing, renderer ownership and native subsystem splits. |
 | [Agent testing](agent-testing.md) | Extend the existing tools; scripted poses, display latency, install/download coverage. |
+| [Visual fidelity checklist](visual-fidelity.md) | Compatibility and native shader fixes pass local pixel checks; native output matches the decoded frame on the Quest. Now on desktop, 2D game and VR game quality: text scaling, stream resolution, bitrate and pacing. |
 | [Browser testing](browser-testing.md) | Remaining mixed-screen, lifecycle, input and media acceptance. |
 | [Unified screen management](unified-screen-content-management.md) | Active redesign: shared tab model, per-tab resolution/crop, retained source switching, and mixed screens. |
 | [Earlier unified screens work](unified-content-tabs.md) | Historical browser/mixed-screen implementation checkpoints. |

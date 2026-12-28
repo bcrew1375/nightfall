@@ -98,6 +98,7 @@ tests=(
 	"test/test_meteor_host_pairing.gd"
 	"test/test_meteor_multipath.gd"
 	"test/test_controller_layout.gd"
+	"test/test_gamepad_connection.gd"
 	"test/test_hand_aim.gd"
 	"test/test_pointer_input.gd"
 	"test/test_cursor_visibility.gd"

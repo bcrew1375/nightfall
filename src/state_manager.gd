@@ -62,6 +62,9 @@ func save_host_state():
 			"grid_pos": [s.grid_pos.x, s.grid_pos.y],
 		}
 	save.set_value(ip, "screen_placements", JSON.stringify(remembered_placements.values()))
+	if main.workspace_stability:
+		save.set_value(ip, "screen_usual_distance", main.workspace_stability.usual_distance())
+		save.set_value(ip, "screen_distance", main.workspace_stability.chosen_distance)
 	save.save("user://host_state.cfg")
 
 func load_host_state(ip: String):
@@ -166,7 +169,8 @@ func load_host_state(ip: String):
 						s.apply_curvature()
 						break
 		if main.workspace_stability:
-			main.workspace_stability.bring_restored_into_view()
+			main.workspace_stability.bring_restored_into_view(float(save.get_value(ip, "screen_usual_distance", 0.0)),
+				float(save.get_value(ip, "screen_distance", 0.0)))
 		# The composition layer cylinder (the surface actually visible in the
 		# headset) is a separate node with its own world position/radius, only
 		# ever synced by an explicit update_cylinder_params() call - it does NOT
@@ -194,6 +198,8 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 		main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
+		main.ui_controller.update_option_btn(main._ui_text_smoothing_btn, "On" if main.settings.text_smoothing else "Off")
+		main.ui_controller.update_screen_distance_btn()
 		main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	# Opening the menu only needs fresh labels. Reapplying shaders, ambient
 	# sources, and bezel geometry while a native/legacy viewport is live can
@@ -345,16 +351,16 @@ func restore_placement(s: VRScreen) -> bool:
 	return true
 
 ## A placement saved further away than the rays reach (older versions had no
-## limit) comes back within ReachLimit.MAX_DISTANCE, so it can be grabbed again.
+## limit) comes back within ReachLimit's, so it can be grabbed again.
 func keep_in_reach(s: VRScreen) -> void:
-	s.placement_radius = minf(s.placement_radius, ReachLimit.MAX_DISTANCE)
+	s.placement_radius = minf(s.placement_radius, ReachLimit.max_surface_radius(ReachLimit.MAX_SCREEN_DISTANCE))
 	var viewer := Vector3.ZERO
 	if is_instance_valid(main.xr_camera) and main.xr_camera.is_inside_tree():
 		viewer = main.xr_camera.global_position
 	if s.is_inside_tree():
-		ReachLimit.pull_in(s, viewer)
+		ReachLimit.pull_in(s, viewer, ReachLimit.MAX_SCREEN_DISTANCE)
 	else:
-		s.position = ReachLimit.clamp_position(s.position, viewer)
+		s.position = ReachLimit.clamp_position(s.position, viewer, ReachLimit.MAX_SCREEN_DISTANCE)
 
 ## Placements saved before the capsule grid: a sphere screen's latitude was
 ## its height over the radius.

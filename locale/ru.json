@@ -1,4 +1,5 @@
 {
+	"Text is sharpest at your PC monitor's own resolution.": "Текст чётче всего в собственном разрешении монитора ПК.",
 	"Extended Bitrate": "Повышенный битрейт",
 	"Double desktop and PCVR bitrate limits. Needs fast network and decoding.": "Двойной битрейт рабочего стола и PCVR. Нужны быстрая сеть и декодер.",
 	"Default Res": "Разрешение по умолчанию",
@@ -9,6 +10,10 @@
 	"Ambient Intensity": "Интенсивность подсветки",
 	"Adjust ambient lighting strength.": "Настройте интенсивность подсветки.",
 	"Grid Spacing": "Шаг сетки",
+	"Text Smoothing": "Сглаживание текста",
+	"Steady small text on a 2D desktop that is shown smaller than it is.": "Делает мелкий текст устойчивым на уменьшенном 2D-экране.",
+	"Screen Distance": "Расстояние до экрана",
+	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Ближе или дальше, тот же видимый размер. Около 8 м текст стабилен.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Шаг сетки. Медленное перетаскивание привязывается к нему.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",
