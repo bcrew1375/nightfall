@@ -179,9 +179,13 @@ func run():
 	var start_y := screen.global_position.y
 	var initial_secondary := secondary.global_transform
 	var grab := Interaction.new(owner)
+	var held_hand := Transform3D(Basis.looking_at(screen.global_position), Vector3.ZERO)
+	owner.ray.global_transform = held_hand * Transform3D(Basis(Vector3.RIGHT, 0.3), Vector3.ZERO)
+	grab._screen_grab = ScreenGrab.new(screen.global_transform, screen.global_position, held_hand, owner.xr_camera.global_position)
+	var faced := screen.rotation.x - ScreenGrab.elevation(screen.global_position, owner.xr_camera.global_position)
 	grab.handle_grab()
-	assert(is_equal_approx(screen.global_position.y,start_y+.6), "Primary must still move up/down freely")
-	assert(is_equal_approx(screen.rotation.x,owner.grab_start_node_euler.x+.264), "Primary must retain manual controller tilt")
+	assert(screen.global_position.y > start_y+.5, "Primary must still move up/down freely")
+	assert(absf(screen.rotation.x - ScreenGrab.elevation(screen.global_position, owner.xr_camera.global_position) - faced) < 0.001, "Raised overhead, the primary tilts down to keep facing the viewer")
 	assert(secondary.global_transform.is_equal_approx(screen.global_transform*owner.grab_start_primary_transform.affine_inverse()*initial_secondary), "The grid/workspace must tilt and move with primary")
 	primary_before = screen.global_transform
 	var secondary_before := secondary.global_transform
@@ -427,7 +431,8 @@ func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController
 	assert(controller.screen_centre(secondary).distance_to(centre) < 0.001 and primary.mesh_size == primary_size)
 	assert(controller.set_width(secondary, 0.01) and secondary.mesh_size.x >= 0.6, "Never too small to grab")
 	# Distance of the main screen: it goes there at its real size, straight
-	# along the line of sight, and the others come along.
+	# along the line of sight. With Move Together on, the others come along.
+	owner.settings.move_screens_together = true
 	var direction := (primary.global_position - viewer).normalized()
 	var between := secondary.global_position - primary.global_position
 	assert(controller.set_distance(primary, 8.0))
@@ -435,6 +440,17 @@ func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController
 	assert((primary.global_position - viewer).normalized().distance_to(direction) < 0.001)
 	assert((secondary.global_position - primary.global_position).distance_to(between) < 0.001)
 	assert(owner.workspace_stability.reset_target() == 8.0, "A reset goes back to the typed distance")
+	# With it off, only the main screen moves; the others leave its grid.
+	owner.settings.move_screens_together = false
+	var others := screens.map(func(s): return s.global_transform)
+	assert(controller.set_distance(primary, 6.0) and is_equal_approx(controller.distance(primary), 6.0))
+	for i in screens.size(): assert(screens[i].global_transform == others[i] and not screens[i].on_surface())
+	controller.reshape()
+	for i in screens.size(): assert(screens[i].global_transform == others[i], "They stay when the grid is laid out again")
+	# Locked screens can't be moved themselves, so they still go with it.
+	owner.settings.secondary_screens_locked = true
+	assert(controller.set_distance(primary, 8.0) and screens[0].global_transform != others[0])
+	owner.settings.secondary_screens_locked = false
 	# Of another screen: it alone, off the grid.
 	var stays := primary.global_position
 	assert(controller.set_distance(secondary, 3.0))

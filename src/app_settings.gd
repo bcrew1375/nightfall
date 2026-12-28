@@ -126,6 +126,8 @@ var placement_grid_curve: int = 0
 ## Lock Screens: secondary screens hide their grab bar, shortcuts and corners
 ## (and stop catching the pointer there), so only the primary moves the layout.
 var secondary_screens_locked: bool = false
+## Moving the primary screen carries the others along. Off: it moves alone.
+var move_screens_together: bool = false
 var performance_overlay_enabled: bool = DEFAULT_PERFORMANCE_OVERLAY_ENABLED
 var ai_3d_gpu_priority: int = DEFAULT_AI_3D_GPU_PRIORITY
 var auto_reconnect_enabled: bool = DEFAULT_AUTO_RECONNECT_ENABLED
@@ -189,6 +191,7 @@ func reset_general() -> void:
 	placement_grid_spacing = 0.1
 	placement_grid_curve = 0
 	secondary_screens_locked = false
+	move_screens_together = false
 	performance_overlay_enabled = DEFAULT_PERFORMANCE_OVERLAY_ENABLED
 	ai_3d_gpu_priority = DEFAULT_AI_3D_GPU_PRIORITY
 	auto_reconnect_enabled = DEFAULT_AUTO_RECONNECT_ENABLED

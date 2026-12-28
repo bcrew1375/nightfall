@@ -244,6 +244,9 @@ func invoke(action: StringName) -> void:
 			_virtual_digits = _virtual_digits.left(maxi(0,_virtual_digits.length()-1))
 		elif _virtual_digits.length() < 4: _virtual_digits += key
 		_virtual_size[_virtual_field] = int(_virtual_digits) if not _virtual_digits.is_empty() else 0
+	elif command == "place:together":
+		main.settings.move_screens_together = not main.settings.move_screens_together
+		main.state_manager.save_state()
 	elif command == "place:open":
 		_place_field = 0
 		_place_digits = ""
@@ -302,6 +305,13 @@ func invoke(action: StringName) -> void:
 ## Whether this screen's size and distance can be typed: not while a 3D room holds it.
 func _can_place() -> bool:
 	return main.get("placement_grid") != null and not _screen.room_held
+
+## Move Together matters once there is another screen, and Lock Screen decides it.
+func _others_to_move() -> bool:
+	return main.screens.size() > 1 and not main.settings.secondary_screens_locked
+
+func _together_label() -> String:
+	return "Move Together: %s" % ("On" if main.settings.move_screens_together else "Off")
 
 ## The screen's own width and distance as shown, or what is being typed.
 func _place_label(field: int) -> String:
@@ -527,6 +537,7 @@ func _rebuild() -> void:
 				[&"tab:new", "Add Tab", can_browser or tab_physical or tab_virtual or not main.is_streaming, true],
 				[&"tab:resolution", "Modify Screen", true, edit_resolution],
 				[&"place:open", "Size & Distance", true, _can_place()],
+				[&"place:together", _together_label(), true, _can_place() and _others_to_move()],
 				[&"screen:primary", "Make Primary", can_primary, _screen != main.primary_screen]]:
 			if not entry[3]: continue
 			_add(entry[0], entry[1], Rect2(0.19, -0.014 + row * 0.044, 0.29, 0.04), false, entry[2])
@@ -653,6 +664,7 @@ func update(screen: VRScreen, surface_size: Vector2, margin: float, revealed: bo
 		main.screen_sources.get("dragged_tab_id"), main.screen_sources.get("dragged_tab_source"),
 		main.screens.size(), main.primary_screen, popup, _host_size(), main.screen_sources.get("next_virtual_refresh"), main.screen_sources.get("virtual_refreshes"), _virtual_vertical, _virtual_kind, _virtual_ratio, _physical_kind, _physical_choices(), _virtual_size, _virtual_field, _virtual_digits,
 		[_place_field, _place_digits, _place_label(0), _place_label(1)] if popup == "placement" else [], _can_place(),
+		[_together_label(), _others_to_move()] if popup == "sources" and _can_place() else [],
 		main.screen_sources.can_open_browser(), main.screen_sources.can_add_browser_screen(),
 		main.screen_sources.can_offer_stream_screen(), main.screen_sources.can_add_stream_screen(),
 		main.screen_sources.can_add_monitor_screen(false) if main.screen_sources.has_method("can_add_monitor_screen") else false,

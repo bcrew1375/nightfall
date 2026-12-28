@@ -1035,7 +1035,11 @@ func handle_pointer_interaction():
 					main.grab_start_node_basis = main.grabbed_node.global_transform.basis
 					main.grab_start_node_euler = main.grabbed_node.rotation
 				main.grab_group_start_transforms.clear()
-				if main.grabbed_node == main.primary_screen:
+				_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
+					active_raycast.global_transform, main.xr_camera.global_position)
+				if main.grabbed_node == main.primary_screen and not main.placement_grid.carries_all():
+					main.placement_grid.free_others()
+				elif main.grabbed_node == main.primary_screen:
 					main.grab_start_primary_transform = main.primary_screen.global_transform
 					for other in main.screens:
 						if other != main.primary_screen:
@@ -1372,6 +1376,9 @@ func _point_in_ui_rect(p: Vector2, btn: Button) -> bool:
 	return p.x >= gp.x and p.x <= gp.x + btn.size.x \
 		and p.y >= gp.y and p.y <= gp.y + btn.size.y
 
+## The screen being dragged by its bar (see ScreenGrab).
+var _screen_grab: ScreenGrab
+
 func handle_grab():
 	if not main.grabbed_node:
 		return
@@ -1383,24 +1390,30 @@ func handle_grab():
 	var moved: Vector3 = lateral * 6.0 + depth * 12.0
 	var cam_pos = main.xr_camera.global_position
 	var target: Vector3 = main.grab_start_node_pos + moved
-	if main.grabbed_node is VRScreen and main.grabbed_node.room_held and main.environment_manager:
-		_turn_room(target)
-		return
-	var reachable := ReachLimit.clamp_position(target, cam_pos, ReachLimit.limit_for(main.grabbed_node))
-	if not reachable.is_equal_approx(target):
-		# Held at the limit: move the start so pulling back answers at once.
-		main.grab_start_node_pos = reachable - moved
-	main.grabbed_node.global_position = reachable
-	main.grabbed_node.rotation.y = atan2(cam_pos.x - main.grabbed_node.global_position.x, cam_pos.z - main.grabbed_node.global_position.z)
+	var pointed: bool = main.grabbed_node is VRScreen and _screen_grab != null
+	if pointed:
+		var pose := _screen_grab.pose(active_raycast.global_transform, cam_pos, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
+		if main.grabbed_node.room_held and main.environment_manager:
+			_turn_room(pose.origin)
+			return
+		main.grabbed_node.global_position = pose.origin
+		main.grabbed_node.rotation = pose.basis.get_euler()
+	else:
+		var reachable := ReachLimit.clamp_position(target, cam_pos, ReachLimit.limit_for(main.grabbed_node))
+		if not reachable.is_equal_approx(target):
+			# Held at the limit: move the start so pulling back answers at once.
+			main.grab_start_node_pos = reachable - moved
+		main.grabbed_node.global_position = reachable
+		main.grabbed_node.rotation.y = atan2(cam_pos.x - main.grabbed_node.global_position.x, cam_pos.z - main.grabbed_node.global_position.z)
 
 	if main.grabbed_node is VRScreen:
 		main.comp.update_cylinder_params()
 
-	# On a cylinder or sphere grid the surface sets a secondary's angle; only the
-	# primary (and other panels) tilt with the hand. The Original layout tilts all.
+	# The menu and keyboard tilt with the hand. On a cylinder or sphere grid the
+	# surface sets a secondary screen's angle.
 	var on_surface_grid: bool = main.placement_grid != null and ScreenPlacementGrid.single_surface(main.placement_grid.shape())
 	var secondary: bool = main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen
-	if main.is_xr_active and main.grab_start_hand_basis != Basis() and not (secondary and on_surface_grid):
+	if main.is_xr_active and main.grab_start_hand_basis != Basis() and not pointed:
 		var hand_fwd = -active_raycast.global_transform.basis.z
 		var hand_pitch = atan2(-hand_fwd.y, Vector2(hand_fwd.x, hand_fwd.z).length())
 		var start_fwd = -main.grab_start_hand_basis.z
@@ -1421,6 +1434,8 @@ func handle_grab():
 
 	if main.grabbed_node is VRScreen:
 		main.placement_grid.drag(main.grabbed_node, main.get_process_delta_time())
+		if pointed and secondary and on_surface_grid:
+			_screen_grab.settle(main.grabbed_node.global_transform, active_raycast.global_transform)
 	# Original layout: secondaries snap live, every frame, to the nearest free
 	# grid slot (the primary always moves freely and carries the rest along).
 	if secondary and not on_surface_grid and main.settings.grid_mode_enabled and main.grabbed_node.grid_mode:
