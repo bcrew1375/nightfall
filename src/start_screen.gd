@@ -79,3 +79,27 @@ static func describe_primary(layout: ScreenLayout) -> Dictionary:
 	if primary == null: return {}
 	var size := primary.frame_rect.size
 	return {"virtual": primary.hint.get("virtual", false), "label": primary.label, "width": size.x, "height": size.y}
+
+## The outputs= to launch with. Meteor's Linux host refuses to capture one
+## monitor by name while another covers it (mirrored monitors), but does capture
+## its default one unnamed, which shows the same picture.
+static func launch_outputs(outputs: String, virtual_count: int, overlapping_labels: Array) -> String:
+	return "" if virtual_count == 0 and outputs in overlapping_labels else outputs
+
+## Labels of the physical monitors that cover each other. `flagged`: the host
+## refused its plain monitor list for that reason. Other hosts can give
+## monitors they aren't capturing no position, so rects alone prove nothing.
+## A plain list with one physical monitor captured means nothing covers it; any
+## other keeps `previous`.
+static func overlapping(layout: ScreenLayout, flagged: bool, previous: Array) -> Array:
+	if not flagged:
+		var enabled := layout.enabled_monitors()
+		return [] if enabled.size() == 1 and not enabled[0].hint.get("virtual", false) else previous
+	var physical := layout.monitors.filter(func(m): return m.capturable and not m.hint.get("virtual", false))
+	var labels := []
+	for monitor in physical:
+		for other in physical:
+			if other != monitor and monitor.desktop_rect.intersects(other.desktop_rect):
+				labels.append(monitor.label)
+				break
+	return labels

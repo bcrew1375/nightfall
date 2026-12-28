@@ -244,6 +244,7 @@ static func write_host(config: ConfigFile, section: String, host: HostSettings) 
 	config.set_value(section, "start_virtual_refresh", host.start_virtual_refresh)
 	config.set_value(section, "virtual_refresh_supported", host.virtual_refresh_supported)
 	config.set_value(section, "known_monitors", host.known_monitors)
+	config.set_value(section, "overlapping_monitors", host.overlapping_monitors)
 	config.set_value(section, "last_primary", host.last_primary)
 	config.set_value(section, "codec_bitrates", host.codec_bitrates)
 	config.set_value(section, "bitrate_mbps", host.bitrate_mbps)
@@ -322,6 +323,8 @@ static func read_host(
 			host.virtual_refresh_supported = bool(config.get_value(section, "virtual_refresh_supported", false))
 			var known = config.get_value(section, "known_monitors", [])
 			host.known_monitors = known if known is Array else []
+			var overlapping = config.get_value(section, "overlapping_monitors", [])
+			host.overlapping_monitors = overlapping if overlapping is Array else []
 			var last = config.get_value(section, "last_primary", {})
 			host.last_primary = last if last is Dictionary else {}
 			if config.has_section_key(section, "ai_3d_speed_v2"):

@@ -83,6 +83,9 @@ var start_virtual_refresh: int = 0
 var virtual_refresh_supported: bool = false
 ## The PC's monitors as the last stream found them: {label, width, height, primary}.
 var known_monitors: Array = []
+## Names of the PC's monitors that cover each other (mirrored). Meteor's Linux
+## host can't capture one of these alone by name.
+var overlapping_monitors: Array = []
 ## What the last stream's primary screen was, for Connection Settings.
 ## {virtual, label, width, height}; empty before the first stream.
 var last_primary: Dictionary = {}
