@@ -47,6 +47,8 @@ const JOY_BUTTON_NAMES := ["a", "b", "x", "y", "back", "guide", "start", "leftst
 var gamepads := GamepadSlots.new()
 # Godot device ID -> ControllerLayout, Android only (see controller_layout.gd).
 var _layouts: Dictionary = {}
+# Android ID -> Godot device ID of pads Godot reported gone that are still there.
+var _changed_pads: Dictionary = {}
 # Godot device ID -> {input name: true}, so the log records each button/axis a
 # pad produces once per session - enough to diagnose a mis-mapped pad from a
 # saved log without flooding it.
@@ -226,6 +228,17 @@ func neutral_pad_state(key: int) -> void:
 	if gamepads.has(key):
 		send_pad_state(key, ControllerLayout.CTYPE_XBOX, 0, 0, 0, 0, 0, 0, 0)
 
+# Takes a source's pad away from the host and frees its slot.
+func release_pad(key: int) -> void:
+	var slot := gamepads.release(key)
+	if slot >= 0 and main.is_streaming:
+		# A packet whose active mask lacks its own controller's bit removes
+		# that pad on the host.
+		main.stream_backend.send_multi_controller_event(slot, gamepads.active_mask(), 0, 0, 0, 0, 0, 0, 0)
+
+# Godot's Android driver reports a pad whose InputDevice merely changed as
+# disconnected, then connected again. Passing that on would unplug the pad on
+# the host, so ask Android whether this connection of it still exists.
 func on_joy_connection_changed(device: int, connected: bool) -> void:
 	if connected:
 		_layouts.erase(device)
@@ -234,37 +247,53 @@ func on_joy_connection_changed(device: int, connected: bool) -> void:
 			device, Input.get_joy_name(device), Input.get_joy_guid(device), str(Input.get_joy_info(device))])
 		if _layouts.has(device):
 			main._log("[PAD] Layout %d: %s" % [device, _layouts[device].describe()])
+			var android_id: int = _layouts[device].android_id
+			if _changed_pads.has(android_id):
+				# Godot may have given it another device ID.
+				gamepads.rekey(_changed_pads[android_id], device)
+				_changed_pads.erase(android_id)
 		return
+	var layout: ControllerLayout = _layouts.get(device)
 	_layouts.erase(device)
 	_seen_pad_inputs.erase(device)
+	if layout and layout.android_id >= 0 and _android_pads().any(
+			func(info): return info is Dictionary and int(info.get("id", -1)) == layout.android_id):
+		main._log("[PAD] Changed %d, still connected" % device)
+		_changed_pads[layout.android_id] = device
+		if gamepads.has(device) and main.is_streaming:
+			# Nothing it was holding may stay pressed.
+			main.stream_backend.send_multi_controller_event(gamepads.slot_of(device), gamepads.active_mask(), 0, 0, 0, 0, 0, 0, 0)
+		return
 	main._log("[PAD] Disconnected %d" % device)
-	var slot := gamepads.release(device)
-	if slot >= 0 and main.is_streaming:
-		# A packet whose active mask lacks its own controller's bit removes
-		# that pad on the host.
-		main.stream_backend.send_multi_controller_event(slot, gamepads.active_mask(), 0, 0, 0, 0, 0, 0, 0)
+	release_pad(device)
 
 func scan_connected_pads() -> void:
 	for device in Input.get_connected_joypads():
 		on_joy_connection_changed(device, true)
 
+# GamepadInfo.describe()'s list of the pads Android has now; empty elsewhere.
+func _android_pads() -> Array:
+	if OS.get_name() != "Android":
+		return []
+	var wrapper: Object = Engine.get_singleton("JavaClassWrapper")
+	var info_class: Object = wrapper.wrap("com.godot.game.GamepadInfo") if wrapper else null
+	var pads = JSON.parse_string(str(info_class.describe())) if info_class else null
+	return pads if pads is Array else []
+
 # Replaces Godot's positional default mapping with one built from the pad's
 # real Android axes (see controller_layout.gd).
 func _apply_android_layout(device: int) -> void:
-	if OS.get_name() != "Android":
+	var pads := _android_pads()
+	if pads.is_empty():
 		return
-	var wrapper: Object = Engine.get_singleton("JavaClassWrapper")
-	var info_class: Object = wrapper.wrap("com.godot.game.GamepadInfo") if wrapper else null
-	if not info_class:
-		return
-	var pads = JSON.parse_string(str(info_class.describe()))
-	if not pads is Array:
-		return
+	# Two pads of one model share a name: leave the other one's entry to it.
+	var taken := _layouts.values().map(func(layout): return layout.android_id)
 	main._log("[PAD] Android input devices: %s" % str(pads))
 	var pad_name := Input.get_joy_name(device)
 	var guid := Input.get_joy_guid(device)
 	for info in pads:
-		if info is Dictionary and ControllerLayout.matches_android_device(info, pad_name, guid):
+		if info is Dictionary and not taken.has(int(info.get("id", -1))) \
+				and ControllerLayout.matches_android_device(info, pad_name, guid):
 			var layout := ControllerLayout.from_android_info(info)
 			_layouts[device] = layout
 			# Reconnecting can select Godot's built-in mapping again. Update

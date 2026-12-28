@@ -37,6 +37,13 @@ func release(key: int) -> int:
 	_slots.erase(key)
 	return slot
 
+# The source at old_key now goes by new_key; it keeps its slot.
+func rekey(old_key: int, new_key: int) -> void:
+	if old_key == new_key or not _slots.has(old_key) or _slots.has(new_key):
+		return
+	_slots[new_key] = _slots[old_key]
+	_slots.erase(old_key)
+
 func active_mask() -> int:
 	var mask := 0
 	for slot in _slots.values():

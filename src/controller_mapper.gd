@@ -146,7 +146,7 @@ func _process(_delta):
 	if main.browser_prototype and (not active or not browser_pad or main.ui_visible or main.virtual_keyboard.visible):
 		var browser = main.browser_prototype
 		if main.get("screen_sources") != null: browser = main.screen_sources.focused_browser()
-		browser.clear_gamepad()
+		if browser != null: browser.clear_gamepad()
 	if (not main.is_streaming and not browser_pad) or not main.is_xr_active or not active \
 			or (browser_pad and (main.ui_visible or main.virtual_keyboard.visible)):
 		if _kb_held.size() > 0:
@@ -282,8 +282,8 @@ func _deactivate():
 	_prev_ly = 0
 	_prev_rx = 0
 	_prev_ry = 0
-	if main.is_streaming:
-		main.input_handler.neutral_pad_state(GamepadSlots.QUEST_PAD)
+	# Free its place, so a physical pad used next can be the host's first.
+	main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
 	active = false
 	_log("[CTRL] Deactivated")
 	if main.is_xr_active:
@@ -326,7 +326,9 @@ func _deactivate_silent():
 	_prev_ly = 0
 	_prev_rx = 0
 	_prev_ry = 0
-	if main.is_streaming:
+	if not is_gamepad_mode():
+		main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
+	elif main.is_streaming:
 		main.input_handler.neutral_pad_state(GamepadSlots.QUEST_PAD)
 
 func _log(msg: String):
