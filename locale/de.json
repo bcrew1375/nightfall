@@ -12,8 +12,6 @@
 	"Grid Spacing": "Rasterabstand",
 	"Text Smoothing": "Textglättung",
 	"Steady small text on a 2D desktop that is shown smaller than it is.": "Beruhigt kleinen Text auf einem verkleinert gezeigten 2D-Desktop.",
-	"Screen Distance": "Bildschirmabstand",
-	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Näher oder weiter, gleiche scheinbare Größe. Um 8 m wird kleiner Text ruhig.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Abstand der Rasterpunkte. Langsames Ziehen und Skalieren rastet ein.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

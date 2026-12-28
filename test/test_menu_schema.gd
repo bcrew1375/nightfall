@@ -12,9 +12,9 @@ func _init():
 	# Desktop: Logs, Stats, hidden 3D Debug, Cursor Position, hidden Android
 	# Depth Sync, Language, Auto-Reconnect, Idle, Quick Start, Forget Meteor
 	# Keys, Microphone, Surround, hidden Android Audio Output, Licences, Source Code,
-	# Grid Spacing, Text Smoothing, Screen Distance, Button Guide, Controller Models. Rooms are managed in the
+	# Grid Spacing, Text Smoothing, Button Guide, Controller Models. Rooms are managed in the
 	# Background menu, not here.
-	assert(_option_count(&"settings") == (29 if EyeResolution.wanted() else 28))
+	assert(_option_count(&"settings") == (28 if EyeResolution.wanted() else 27))
 	assert(_contains(&"settings", &"_ui_controller_models_btn"))
 	assert(not _contains(&"settings", &"_ui_import_room_btn"))
 	assert(_contains(&"settings", &"_ui_source_btn"))  # + Screen Res on Linux

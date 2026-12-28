@@ -387,6 +387,48 @@ func primary_released() -> void:
 	radius()
 	if primary.surface != keep: primary.apply_curvature()
 
+## A screen's own distance from the viewer, in metres.
+func distance(screen: VRScreen) -> float:
+	if not is_instance_valid(main.xr_camera): return 0.0
+	return screen.global_position.distance_to(main.xr_camera.global_position)
+
+const MAX_WIDTH := 40.0
+
+## Makes a screen `width` metres wide where it is, keeping its shape.
+func set_width(screen: VRScreen, width: float) -> bool:
+	if screen == null or screen.room_held: return false
+	finish()
+	screen.set_width(minf(width, MAX_WIDTH))
+	screen.set_meta(&"placement_grid_owned", true)
+	screen.grid_pos = Vector2i(-1, -1)
+	if main.comp and main.comp.in_use: main.comp.update_layer_size()
+	return true
+
+## Moves a screen straight towards or away from the viewer. The primary takes
+## the others with it, as when it is dragged. Another screen moves alone, off
+## the grid, until it is dragged again.
+func set_distance(screen: VRScreen, metres: float) -> bool:
+	if screen == null or screen.room_held or not is_instance_valid(main.xr_camera): return false
+	finish()
+	var viewer: Vector3 = main.xr_camera.global_position
+	var offset := screen.global_position - viewer
+	if offset.length() < 0.01: return false
+	var wanted := clampf(metres, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
+	var move := offset.normalized() * wanted - offset
+	if screen == main.primary_screen:
+		for other in main.screens: other.global_position += move
+		primary_released()
+		if main.workspace_stability: main.workspace_stability.chosen_distance = wanted
+	else:
+		if screen.on_surface(): _leave_surface(screen)
+		screen.grid_mode = false
+		screen.grid_pos = Vector2i(-1, -1)
+		if screen.has_meta(&"placement_grid_owned"): screen.remove_meta(&"placement_grid_owned")
+		screen.global_position += move
+	for other in main.screens: other.apply_curvature() # Some curves follow the distance.
+	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
+	return true
+
 ## Resizing on a surface: keep the pinned corner at its surface coordinates.
 func place_pinned(screen: VRScreen, pinned_corner: int, pinned_world: Vector3) -> void:
 	var current := screen.surface

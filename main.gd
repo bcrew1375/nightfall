@@ -562,7 +562,6 @@ var _ui_multipath_btn: Button
 var _ui_host_cursor_btn: Button
 var _ui_sharpen_btn: Button
 var _ui_text_smoothing_btn: Button
-var _ui_screen_distance_btn: Button
 # Picture tab (2026-08-31) - see ui_controller.gd's build_ui() for layout.
 var _ui_brightness_btn: Button
 var _ui_contrast_btn: Button
@@ -3351,8 +3350,6 @@ func _set_ui_visible(vis: bool):
 	_set_viewport_active(ui_viewport, vis)
 	if not vis and ui_controller:
 		ui_controller.clear_tooltip()
-	elif vis and ui_controller:
-		ui_controller.update_screen_distance_btn()
 	ui_panel_3d.visible = vis
 	var area = ui_panel_3d.get_node_or_null("Area3D")
 	if area:
@@ -3412,7 +3409,7 @@ func _reposition_screen_and_ui(use_cam_yaw: bool = true):
 	# The primary, not screen_mesh: the original node is retired when its
 	# monitor is switched off, and a new screen takes the primary's place.
 	var main_screen: VRScreen = primary_screen if primary_screen else screen_mesh
-	main_screen.global_position = cam_pos + cam_fwd * (workspace_stability.chosen_distance if workspace_stability else WorkspaceStability.RESET_DISTANCE)
+	main_screen.global_position = cam_pos + cam_fwd * (workspace_stability.reset_target() if workspace_stability else WorkspaceStability.RESET_DISTANCE)
 	main_screen.rotation = Vector3.ZERO
 	if use_cam_yaw:
 		main_screen.rotation.y = atan2(-cam_fwd.x, -cam_fwd.z)

@@ -696,6 +696,28 @@ func resize_to_aspect(w: int, h: int):
 		return
 	_resize_to_aspect(w, h)
 
+## A new width with the same shape, about the screen's middle.
+func set_width(width: float) -> void:
+	if on_surface() and main != null and main.get("placement_grid") != null:
+		main.placement_grid.keep_grid(func(): _set_width(width))
+		return
+	_set_width(width)
+
+func _set_width(width: float) -> void:
+	var aspect := mesh_size.x / maxf(mesh_size.y, 0.01)
+	width = maxf(width, min_width(aspect))
+	mesh_size = Vector2(width, width / aspect)
+	if is_flat() and mesh is QuadMesh:
+		mesh.size = mesh_size
+		set_collision_flat()
+	else:
+		apply_curvature()
+	update_corner_positions()
+	update_bezel_size()
+
+static func min_width(aspect: float) -> float:
+	return maxf(0.6, 0.4 * aspect)
+
 func _resize_to_aspect(w: int, h: int):
 	var aspect = float(w) / float(h)
 	var new_w = mesh_size.x / maxf(display_crop.z, 0.001)
@@ -764,7 +786,7 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 		# independently (which would stretch the content).
 		var diagonal_size := _corner_snap.sample(Vector3(width * diagonal.length(), 0, 0), get_process_delta_time(), main.settings.placement_grid_spacing)
 		width = diagonal_size.x / diagonal.length()
-	set_pinned_size(maxf(width, maxf(0.6, 0.4 * aspect)), aspect, 3 - corner_idx, _corner_pinned_world)
+	set_pinned_size(maxf(width, min_width(aspect)), aspect, 3 - corner_idx, _corner_pinned_world)
 	set_meta(&"placement_grid_owned", true)
 	grid_pos = Vector2i(-1, -1)
 

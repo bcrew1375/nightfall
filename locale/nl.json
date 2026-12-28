@@ -12,8 +12,6 @@
 	"Grid Spacing": "Rasterafstand",
 	"Text Smoothing": "Tekst vloeiend",
 	"Steady small text on a 2D desktop that is shown smaller than it is.": "Maakt kleine tekst rustiger op een verkleind getoond 2D-bureaublad.",
-	"Screen Distance": "Schermafstand",
-	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Dichterbij of verder, zelfde schijnbare grootte. Rond 8 m is kleine tekst rustig.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Afstand tussen rasterpunten. Langzaam slepen klikt hierop vast.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

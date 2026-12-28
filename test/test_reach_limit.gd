@@ -35,16 +35,10 @@ func _init():
 		assert(next < order and next > 0)
 		order = next
 
-	# A layout saved without its Screen Distance: a huge screen is meant to be far.
+	# With no distance typed, a reset puts a huge screen further back.
 	assert(WorkspaceStability.reset_distance(0.0) == WorkspaceStability.RESET_DISTANCE)
 	assert(WorkspaceStability.reset_distance(3.3) == WorkspaceStability.RESET_DISTANCE)
 	assert(WorkspaceStability.reset_distance(10.45) > 6.0)
-
-	# Screen Distance: an absent monitor's placement scales about the viewer.
-	var placement := {"pos": [1.0, 1.6, -2.0], "rot": [0, 0, 0], "size": [2.0, 1.0], "placement_radius": 5.0, "surface_lat": 0.3}
-	WorkspaceStability.scale_placement(placement, viewer, 4.0)
-	assert(Vector3(placement.pos[0], placement.pos[1], placement.pos[2]).is_equal_approx(Vector3(4, 1.6, -8)))
-	assert(placement.size == [8.0, 4.0] and placement.placement_radius == 20.0 and placement.surface_lat == 0.3)
 
 	# Reset (#121): the primary lands 2.16 m in front of the viewer, facing them,
 	# and the other screens keep where they are to it.

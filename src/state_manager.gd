@@ -199,7 +199,6 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 		main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_text_smoothing_btn, "On" if main.settings.text_smoothing else "Off")
-		main.ui_controller.update_screen_distance_btn()
 		main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	# Opening the menu only needs fresh labels. Reapplying shaders, ambient
 	# sources, and bezel geometry while a native/legacy viewport is live can

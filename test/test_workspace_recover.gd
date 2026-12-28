@@ -55,12 +55,10 @@ func _wake_after_restore(saved: float, width: float, usual: float) -> float:
 	assert(is_equal_approx(stability.usual_distance(), usual if usual > 0.0 else WorkspaceStability.reset_distance(width)))
 	stability.bring_into_view("waking", "", false, true)
 	var distance := -screen.global_position.z
-	# A reset goes to the distance chosen on the slider, or a likely one.
-	assert(is_equal_approx(stability.chosen_distance, WorkspaceStability.reset_distance(width)))
+	# A reset goes to the distance typed for the screen, or one that suits its size.
+	assert(is_equal_approx(stability.reset_target(), WorkspaceStability.reset_distance(width)))
 	stability.bring_restored_into_view(usual, 8.0)
-	assert(stability.chosen_distance == 8.0)
-	assert(stability.set_screen_distance(6.0) and stability.chosen_distance == 6.0)
-	assert(is_equal_approx(screen.global_position.length(), 6.0))
+	assert(stability.reset_target() == 8.0)
 	main.free()
 	return distance
 

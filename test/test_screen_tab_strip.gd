@@ -52,6 +52,16 @@ class FakeSources extends RefCounted:
 	func monitor_tab_refresh(_screen): return edit_refresh
 	func set_monitor_tab_refresh(_screen, hz): edit_refresh = hz
 
+class FakeGrid extends RefCounted:
+	var away := 8.0
+	func distance(_screen) -> float: return away
+	func set_distance(_screen, metres: float): away = metres
+	func set_width(screen, metres: float): screen.mesh_size = Vector2(metres, metres * 9 / 16)
+
+class FakeState extends RefCounted:
+	var saves := 0
+	func save_state(): saves += 1
+
 class FakeMain extends Node3D:
 	var browser_prototype := FakeBrowser.new()
 	var primary_screen: VRScreen
@@ -60,6 +70,8 @@ class FakeMain extends Node3D:
 	var layout := ScreenLayout.new()
 	var screens: Array = []
 	var screen_sources: RefCounted
+	var placement_grid: FakeGrid
+	var state_manager := FakeState.new()
 	func _log(_message: String) -> void: pass
 
 func _init():
@@ -408,6 +420,34 @@ func _init():
 	strip.update(owner.primary_screen,surface,margin,true)
 	strip.invoke(&"virtual:create")
 	assert(owner.screen_sources.monitor_requests[-1] == ["tab",true,Vector2i(1280,1024)])
+	# Size & Distance: a number pad for this screen's own width and distance.
+	assert(ScreenTabStrip.typed_number("", ".") == "0." and ScreenTabStrip.typed_number("9.4", "1") == "9.4")
+	assert(ScreenTabStrip.typed_number("12", "3") == "12" and ScreenTabStrip.typed_number("0", "7") == "7")
+	assert(ScreenTabStrip.typed_number("9.", ".") == "9." and ScreenTabStrip.typed_number("9.4", "back") == "9.")
+	strip._screen.mesh_size = Vector2(9.4, 5.2875)
+	owner.placement_grid = FakeGrid.new()
+	strip.popup = "sources"
+	strip.update(strip._screen,surface,margin,true)
+	strip.invoke(&"place:open")
+	strip.update(strip._screen,surface,margin,true)
+	var place := {}
+	for item in strip._items: place[String(item.action)] = item
+	assert(place["place:field:0"].title == "Size: 9.4 m" and place["place:field:1"].title == "Distance: 8.0 m")
+	assert(not place["place:set"].enabled, "Nothing typed yet")
+	strip.invoke(&"place:field:1")
+	for key in ["6", ".", "5"]: strip.invoke(StringName("place:key:" + key))
+	strip.update(strip._screen,surface,margin,true)
+	for item in strip._items: place[String(item.action)] = item
+	assert(place["place:field:1"].title == "Distance: 6.5_ m" and place["place:set"].enabled)
+	strip.invoke(&"place:set")
+	assert(owner.placement_grid.away == 6.5 and is_equal_approx(strip._screen.mesh_size.x, 9.4) and owner.state_manager.saves == 1)
+	strip.invoke(&"place:field:0")
+	strip.invoke(&"place:key:7")
+	strip.update(strip._screen,surface,margin,true)
+	strip.invoke(&"place:set")
+	assert(is_equal_approx(strip._screen.mesh_size.x, 7.0) and owner.placement_grid.away == 6.5)
+	strip.update(strip._screen,surface,margin,true)
+	assert(strip.popup == "placement" and strip._place_label(0) == "Size: 7.0 m", "The menu stays open with the new value")
 	previous_screen.free()
 	owner.primary_screen.free()
 	replacement_viewport.free()

@@ -123,14 +123,19 @@ func _settle_pending(head: Transform3D) -> void:
 	move_workspace(correction(change, frame), "tracking origin changed")
 	main._log("[PLACEMENT] Preserved workspace across the origin change: the head went from %s to %s" % [before, head])
 
-## Where Reset puts the primary screen: straight ahead, as at startup.
+## How far away Reset puts a primary screen of ordinary size, as at startup.
 const RESET_DISTANCE := 2.16
 
-## The Screen Distance chosen for this PC. The screens are sized for it, so a
-## reset puts the primary there: any nearer, a far screen would fill the view.
-var chosen_distance := RESET_DISTANCE
+## The distance typed for the primary on this PC (0: none), where the menu's
+## default positions button puts it.
+var chosen_distance := 0.0
 
-## The likely chosen distance of a screen this wide, for layouts saved without.
+func reset_target() -> float:
+	if chosen_distance > 0.0: return chosen_distance
+	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
+	return reset_distance(primary.mesh_size.x) if primary else RESET_DISTANCE
+
+## Far enough back that a screen this wide doesn't fill the view.
 static func reset_distance(width: float) -> float:
 	return clampf(width * 0.65, RESET_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 
@@ -253,10 +258,7 @@ func usual_distance() -> float:
 ## layout further away than that would be pulled in as left behind.
 func bring_restored_into_view(usual := 0.0, chosen := 0.0) -> void:
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
-	if chosen > 0.0:
-		chosen_distance = clampf(chosen, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
-	elif primary:
-		chosen_distance = reset_distance(primary.mesh_size.x)
+	chosen_distance = clampf(chosen, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE) if chosen > 0.0 else 0.0
 	if usual > 0.0:
 		_snapshot_distance = usual
 	elif primary:
@@ -287,7 +289,7 @@ func reset_to_viewer() -> void:
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
 	if primary == null:
 		return
-	move_workspace(reset_delta(primary.global_transform, main.xr_camera.global_transform, chosen_distance), "workspace reset")
+	move_workspace(reset_delta(primary.global_transform, main.xr_camera.global_transform, reset_target()), "workspace reset")
 	if main.state_manager:
 		for screen in main.screens:
 			main.state_manager.keep_in_reach(screen)
@@ -303,59 +305,6 @@ func reset_to_viewer() -> void:
 	main._sync_composition_panels()
 	main._log("[PLACEMENT] Workspace reset in front of the viewer")
 	main.composition_toast.show("Screens reset", main.xr_camera, 1.5)
-
-## How far the primary is from the viewer, in metres.
-func screen_distance() -> float:
-	var primary: VRScreen = main.primary_screen
-	if primary == null or not is_instance_valid(main.xr_camera): return RESET_DISTANCE
-	return primary.global_position.distance_to(main.xr_camera.global_position)
-
-## Puts the primary `distance` metres away and every other screen with it, all
-## sized to match, so they look the same but sway less as the head moves. The
-## menu and keyboard stay where they are. False while a 3D room holds the screen.
-func set_screen_distance(distance: float) -> bool:
-	if main.primary_screen == null or not is_instance_valid(main.xr_camera): return false
-	if main.environment_manager and main.environment_manager.is_holding_screen(): return false
-	var wanted := clampf(distance, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
-	var viewer: Vector3 = main.xr_camera.global_position
-	var factor := wanted / maxf(screen_distance(), 0.1)
-	chosen_distance = wanted
-	if main.placement_grid: main.placement_grid.finish()
-	var present := {}
-	for screen: VRScreen in main.screens:
-		present[String(screen.monitor_id)] = true
-		screen.global_position = viewer + (screen.global_position - viewer) * factor
-		screen.mesh_size *= factor
-		screen.placement_radius *= factor
-		screen.surface_y *= factor
-		screen.surface_straight *= factor
-		screen.surface_inset *= factor
-	if main.placement_grid: main.placement_grid.surface_resized()
-	for screen: VRScreen in main.screens:
-		screen.apply_curvature()
-		screen.update_corner_positions()
-		screen.update_bezel_size()
-		screen.update_shortcut_positions()
-	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
-	if main.state_manager:
-		var local_viewer: Vector3 = main.to_local(viewer)
-		for id in main.state_manager.remembered_placements:
-			if not present.has(id): scale_placement(main.state_manager.remembered_placements[id], local_viewer, factor)
-	if main._ui_has_saved_offset: main._save_ui_offset()
-	if is_instance_valid(main.virtual_keyboard) and main.virtual_keyboard._has_saved_offset:
-		main.virtual_keyboard._save_offset()
-	_snapshot_at = 0 # The new distance is the usual one now.
-	return true
-
-## The same for the remembered placement of a monitor that isn't there now.
-static func scale_placement(placement: Dictionary, viewer: Vector3, factor: float) -> void:
-	var p: Array = placement.get("pos", [0, 0, 0])
-	var moved := viewer + (Vector3(p[0], p[1], p[2]) - viewer) * factor
-	placement["pos"] = [moved.x, moved.y, moved.z]
-	if placement.has("size"):
-		placement["size"] = [placement["size"][0] * factor, placement["size"][1] * factor]
-	for key in ["placement_radius", "surface_y", "surface_straight", "surface_inset"]:
-		if placement.has(key): placement[key] = float(placement[key]) * factor
 
 ## Where the primary screen is from the viewer, for logs: on waking, so a
 ## screen that moved while the headset slept shows up (#121).

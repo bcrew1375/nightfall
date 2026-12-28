@@ -5,6 +5,7 @@ const Grid = preload("res://src/screen_placement_grid.gd")
 class Comp extends RefCounted:
 	var in_use := false
 	func update_cylinder_params(): pass
+	func update_layer_size(): pass
 
 class Interaction extends XRInteraction:
 	func get_active_raycast() -> RayCast3D: return main.ray
@@ -28,6 +29,9 @@ class Owner extends Node3D:
 	var xr_camera := Node3D.new()
 	var primary_screen: VRScreen
 	var screens: Array = []
+	var workspace_stability := WorkspaceStability.new(null)
+	var grabbed_corner_idx := -1
+	var grabbed_corner_screen: VRScreen
 
 class Screen extends VRScreen:
 	func _ready(): pass
@@ -401,8 +405,61 @@ func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
 	controller.keep_grid(func():
 		for screen in [primary] + screens: screen.curvature = 2)
 	assert(primary.surface_inset == 0.0, "Curved screens lie on the surface")
+	_test_size_and_distance(owner, controller, primary, screens)
 	# Lock Screens: only secondaries lose their controls.
 	owner.settings.secondary_screens_locked = true
 	assert(screens[1].controls_locked() and not primary.controls_locked())
 	owner.settings.secondary_screens_locked = false
 	assert(not screens[1].controls_locked())
+
+## Typing a screen's width or distance (its top menu's Size & Distance).
+func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController, primary: VRScreen, screens: Array) -> void:
+	owner.screens = [primary] + screens
+	var viewer := owner.xr_camera.global_position
+	var secondary: VRScreen = screens[0]
+	assert(primary.on_surface() and secondary.on_surface())
+	# Width: only that screen, where it is, in the same shape.
+	var aspect := secondary.mesh_size.x / secondary.mesh_size.y
+	var centre := controller.screen_centre(secondary)
+	var primary_size := primary.mesh_size
+	assert(controller.set_width(secondary, 3.0))
+	assert(is_equal_approx(secondary.mesh_size.x, 3.0) and is_equal_approx(secondary.mesh_size.x / secondary.mesh_size.y, aspect))
+	assert(controller.screen_centre(secondary).distance_to(centre) < 0.001 and primary.mesh_size == primary_size)
+	assert(controller.set_width(secondary, 0.01) and secondary.mesh_size.x >= 0.6, "Never too small to grab")
+	# Distance of the main screen: it goes there at its real size, straight
+	# along the line of sight, and the others come along.
+	var direction := (primary.global_position - viewer).normalized()
+	var between := secondary.global_position - primary.global_position
+	assert(controller.set_distance(primary, 8.0))
+	assert(is_equal_approx(controller.distance(primary), 8.0) and primary.mesh_size == primary_size)
+	assert((primary.global_position - viewer).normalized().distance_to(direction) < 0.001)
+	assert((secondary.global_position - primary.global_position).distance_to(between) < 0.001)
+	assert(owner.workspace_stability.reset_target() == 8.0, "A reset goes back to the typed distance")
+	# Of another screen: it alone, off the grid.
+	var stays := primary.global_position
+	assert(controller.set_distance(secondary, 3.0))
+	assert(is_equal_approx(controller.distance(secondary), 3.0) and primary.global_position == stays)
+	assert(not secondary.on_surface() and not secondary.grid_mode and owner.workspace_stability.reset_target() == 8.0)
+	controller.reshape()
+	assert(is_equal_approx(controller.distance(secondary), 3.0), "It stays there when the grid is laid out again")
+	assert(controller.set_distance(secondary, 500.0) and is_equal_approx(controller.distance(secondary), ReachLimit.MAX_SCREEN_DISTANCE))
+	# Dragging it puts it back on the grid.
+	controller.drag(secondary, 0.016)
+	assert(secondary.on_surface())
+	controller.finish()
+	# A 3D room decides both for the screen it holds.
+	secondary.room_held = true
+	assert(not controller.set_width(secondary, 2.0) and not controller.set_distance(secondary, 2.0))
+	secondary.room_held = false
+	# The number shows while dragging: distance on the bar, width on a corner.
+	owner.placement_grid = controller
+	var interaction := Interaction.new(owner)
+	owner.grabbed_node = null
+	assert(interaction.tab_drag_title() == "")
+	owner.grabbed_node = primary
+	assert(interaction.tab_drag_title() == "8.0 m away")
+	owner.grabbed_node = null
+	owner.grabbed_corner_idx = 1
+	owner.grabbed_corner_screen = primary
+	assert(interaction.tab_drag_title() == "%.1f m wide" % primary.mesh_size.x)
+	owner.grabbed_corner_idx = -1

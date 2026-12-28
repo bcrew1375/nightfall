@@ -45,6 +45,11 @@ var _virtual_vertical := false
 ## Whether the physical monitor list adds a "screen" or a "tab".
 var _physical_kind := "screen"
 
+## Size & Distance: 0 edits the width, 1 the distance. _place_digits is what has
+## been typed since that field was picked.
+var _place_field := 0
+var _place_digits := ""
+
 func _make_background() -> Panel:
 	var panel := Panel.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -239,6 +244,21 @@ func invoke(action: StringName) -> void:
 			_virtual_digits = _virtual_digits.left(maxi(0,_virtual_digits.length()-1))
 		elif _virtual_digits.length() < 4: _virtual_digits += key
 		_virtual_size[_virtual_field] = int(_virtual_digits) if not _virtual_digits.is_empty() else 0
+	elif command == "place:open":
+		_place_field = 0
+		_place_digits = ""
+		popup = "placement"
+	elif command.begins_with("place:field:"):
+		_place_field = int(command.trim_prefix("place:field:"))
+		_place_digits = ""
+	elif command.begins_with("place:key:"):
+		_place_digits = typed_number(_place_digits, command.trim_prefix("place:key:"))
+	elif command == "place:set":
+		if _place_digits.to_float() > 0.0:
+			if _place_field == 0: main.placement_grid.set_width(_screen, _place_digits.to_float())
+			else: main.placement_grid.set_distance(_screen, _place_digits.to_float())
+			main.state_manager.save_state()
+		_place_digits = ""
 	elif command == "virtual:create":
 		if ScreenSources.valid_virtual_size(_virtual_size) and _virtual_size != Vector2i.ZERO: _apply_virtual_size(_virtual_size)
 	elif command.begins_with("tab:res:"):
@@ -278,6 +298,24 @@ func invoke(action: StringName) -> void:
 		browser.navigation_action(command.trim_prefix("nav:"))
 		popup = ""
 	_signature = ""
+
+## Whether this screen's size and distance can be typed: not while a 3D room holds it.
+func _can_place() -> bool:
+	return main.get("placement_grid") != null and not _screen.room_held
+
+## The screen's own width and distance as shown, or what is being typed.
+func _place_label(field: int) -> String:
+	if popup == "placement" and field == _place_field and not _place_digits.is_empty():
+		return ("Size: %s_ m" if field == 0 else "Distance: %s_ m") % _place_digits
+	return "Size: %.1f m" % _screen.mesh_size.x if field == 0 else "Distance: %.1f m" % main.placement_grid.distance(_screen)
+
+## `digits` after one more key: a number below 100 with one decimal.
+static func typed_number(digits: String, key: String) -> String:
+	if key == "back": return digits.left(maxi(0, digits.length() - 1))
+	if key == ".": return digits if digits.contains(".") else ("0." if digits.is_empty() else digits + ".")
+	if digits.contains("."): return digits + key if digits.get_slice(".", 1).is_empty() else digits
+	if digits == "0": return key
+	return digits + key if digits.length() < 2 else digits
 
 func _select_page(id: Variant) -> void:
 	if id is String: main.screen_sources.select_monitor_content_tab(_screen, StringName(id))
@@ -464,7 +502,7 @@ func _rebuild() -> void:
 	var can_browser: bool = (browser_active and browser.pages.size() < 8) or (not browser_active and (main.screen_sources.can_add_browser_tab(_screen) if main.screen_sources.has_method("can_add_browser_tab") else main.screen_sources.can_switch_content_tab(_screen)))
 	var can_primary: bool = main.screen_sources != null and main.screen_sources.has_method("can_make_primary") \
 		and main.screen_sources.can_make_primary(_screen)
-	_add(&"browser", "+ Add", Rect2(0.33, -0.116, 0.15, 0.038), false, can_browser or add_screen or edit_resolution or can_primary)
+	_add(&"browser", "+ Add", Rect2(0.33, -0.116, 0.15, 0.038), false, can_browser or add_screen or edit_resolution or can_primary or _can_place())
 	if pages.size() > MAX_VISIBLE:
 		_add(&"overflow", "Tabs", Rect2(0.26, -0.116, 0.06, 0.038))
 	if browser_active:
@@ -488,6 +526,7 @@ func _rebuild() -> void:
 		for entry in [[&"screen:new", "Add Screen", add_screen, true],
 				[&"tab:new", "Add Tab", can_browser or tab_physical or tab_virtual or not main.is_streaming, true],
 				[&"tab:resolution", "Modify Screen", true, edit_resolution],
+				[&"place:open", "Size & Distance", true, _can_place()],
 				[&"screen:primary", "Make Primary", can_primary, _screen != main.primary_screen]]:
 			if not entry[3]: continue
 			_add(entry[0], entry[1], Rect2(0.19, -0.014 + row * 0.044, 0.29, 0.04), false, entry[2])
@@ -541,6 +580,14 @@ func _rebuild() -> void:
 		for i in keys.size():
 			_add(StringName("virtual:key:"+keys[i]),"⌫" if keys[i] == "back" else ("Clear" if keys[i] == "clear" else keys[i]),Rect2(0.19+(i%3)*0.098,0.028+(i/3)*0.036,0.094,0.033))
 		_add(&"virtual:create","Apply" if _virtual_kind == "edit" else "Create",Rect2(0.19,0.18,0.29,0.036),false,ScreenSources.valid_virtual_size(_virtual_size) and _virtual_size != Vector2i.ZERO and (_virtual_kind == "edit" or (main.screen_sources.monitor_size_available(true,_virtual_size) if main.screen_sources.has_method("monitor_size_available") else true)))
+	elif popup == "placement":
+		_add(&"place:field:0", _place_label(0), Rect2(0.19, -0.014, 0.29, 0.036), _place_field == 0)
+		_add(&"place:field:1", _place_label(1), Rect2(0.19, 0.026, 0.29, 0.036), _place_field == 1)
+		var keys := ["7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "back"]
+		for i in keys.size():
+			_add(StringName("place:key:" + keys[i]), "⌫" if keys[i] == "back" else keys[i],
+				Rect2(0.19 + (i % 3) * 0.098, 0.068 + (i / 3) * 0.036, 0.094, 0.033))
+		_add(&"place:set", "Set", Rect2(0.19, 0.216, 0.29, 0.036), false, _place_digits.to_float() > 0.0)
 	elif popup == "tab_resolution":
 		var tab := _screen.content_tabs.selected()
 		var resolutions := _resolution_choices()
@@ -605,6 +652,7 @@ func update(screen: VRScreen, surface_size: Vector2, margin: float, revealed: bo
 		main.get("stream_manager").get("capacity_revision") if main.get("stream_manager") != null else 0,
 		main.screen_sources.get("dragged_tab_id"), main.screen_sources.get("dragged_tab_source"),
 		main.screens.size(), main.primary_screen, popup, _host_size(), main.screen_sources.get("next_virtual_refresh"), main.screen_sources.get("virtual_refreshes"), _virtual_vertical, _virtual_kind, _virtual_ratio, _physical_kind, _physical_choices(), _virtual_size, _virtual_field, _virtual_digits,
+		[_place_field, _place_digits, _place_label(0), _place_label(1)] if popup == "placement" else [], _can_place(),
 		main.screen_sources.can_open_browser(), main.screen_sources.can_add_browser_screen(),
 		main.screen_sources.can_offer_stream_screen(), main.screen_sources.can_add_stream_screen(),
 		main.screen_sources.can_add_monitor_screen(false) if main.screen_sources.has_method("can_add_monitor_screen") else false,

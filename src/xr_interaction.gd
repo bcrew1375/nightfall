@@ -46,12 +46,31 @@ var _tab_preview: TabDragPreview
 var _tab_drag_title := ""
 var _tab_drag_point := Vector3.ZERO
 
-## The dragged tab's label while a tab is being dragged, else "".
+## The label by the pointer: the dragged tab's, a screen's width while its
+## corner is dragged or its distance while it is moved, else "".
 func tab_drag_title() -> String:
+	if _corner_dragged(): return width_label(main.grabbed_corner_screen.mesh_size.x)
+	if _screen_dragged(): return distance_label(main.placement_grid.distance(main.grabbed_node))
 	return _tab_drag_title
 
 func tab_drag_point() -> Vector3:
+	if _corner_dragged(): return main.grabbed_corner_screen.corner_handles[main.grabbed_corner_idx].global_position
+	if _screen_dragged(): return main.grabbed_node.grab_bar.global_position
 	return _tab_drag_point
+
+func _corner_dragged() -> bool:
+	return main.grabbed_corner_idx >= 0 and is_instance_valid(main.grabbed_corner_screen)
+
+func _screen_dragged() -> bool:
+	return is_instance_valid(main.grabbed_node) and main.grabbed_node is VRScreen and not main.grabbed_node.room_held \
+		and main.placement_grid != null
+
+static func width_label(metres: float) -> String:
+	return "%.1f m wide" % metres
+
+static func distance_label(metres: float) -> String:
+	return "%.1f m away" % metres
+
 var _drag_scroll := ControllerDragScroll.new()
 var _drag_scroll_screen: VRScreen
 var _drag_scroll_browser: RefCounted
