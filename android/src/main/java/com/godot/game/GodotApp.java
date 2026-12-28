@@ -2,6 +2,8 @@ package com.godot.game;
 
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.GodotActivity;
+import org.godotengine.godot.GodotLib;
+import android.view.MotionEvent;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
@@ -176,7 +178,44 @@ public class GodotApp extends GodotActivity {
 		if (BrowserPrototype.physicalGamepadKey(event)) return true;
 		return super.dispatchKeyEvent(event);
 	}
-	@Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
+
+	private int relativeMouseId = -1;
+
+	// Quest clamps its hidden local cursor to the window, but the relative axes
+	// keep moving. Controllers place the host cursor without moving the local one,
+	// so motion taken from local coordinates stops partway across the host screen.
+	// Only motion is replaced, never buttons or scroll.
+	private boolean dispatchRelativeMouse(MotionEvent event) {
+		if (!event.isFromSource(InputDevice.SOURCE_MOUSE) || event.getDeviceId() <= 0) return false;
+		int action = event.getActionMasked();
+		if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_EXIT)
+			return event.getDeviceId() == relativeMouseId;
+		if (action != MotionEvent.ACTION_HOVER_MOVE && action != MotionEvent.ACTION_MOVE) return false;
+		Godot godot = getGodot();
+		if (godot == null || !godot.isXrRuntime()) return false;
+		float x = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
+		float y = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y);
+		for (int i = 0; i < event.getHistorySize(); i++) {
+			x += event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_X, i);
+			y += event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_Y, i);
+		}
+		if (x == 0 && y == 0) return event.getDeviceId() == relativeMouseId;
+		relativeMouseId = event.getDeviceId();
+		// Godot only honors the relative flag on ACTION_MOVE, not HOVER_MOVE.
+		final float dx = x, dy = y;
+		int buttons = event.getButtonState();
+		Runnable send = () -> GodotLib.dispatchMouseEvent(MotionEvent.ACTION_MOVE, buttons,
+				dx, dy, 0, 0, false, true, 0, 0, 0);
+		if (GodotLib.shouldDispatchInputToRenderThread()) godot.runOnRenderThread(send);
+		else send.run();
+		return true;
+	}
+
+	@Override public boolean dispatchTouchEvent(MotionEvent event) {
+		return dispatchRelativeMouse(event) || super.dispatchTouchEvent(event);
+	}
+	@Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+		if (dispatchRelativeMouse(event)) return true;
 		if (BrowserPrototype.physicalGamepadMotion(event)) return true;
 		return super.dispatchGenericMotionEvent(event);
 	}

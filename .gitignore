@@ -37,14 +37,14 @@ addons/godotopenxrvendors/
 .DS_Store
 .vscode/
 .idea/
-.idea/
+/.kilo/plans/
 *.swp
 *.tmp
 *.log
 
 # Android build artifacts
 android/build/
-android/.gradle/
+android/**/.gradle/
 android/.build_version
 android/config.gradle
 android/gradle/

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Only private VS Code port forwarding should expose this desktop.
+export DISPLAY=:99
+pids=()
+cleanup() { if (( ${#pids[@]} )); then kill "${pids[@]}" 2>/dev/null || true; fi; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+if xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
+  echo "Display $DISPLAY is already running; use it or stop the existing desktop first." >&2; exit 1
+fi
+Xvfb "$DISPLAY" -screen 0 1600x900x24 -nolisten tcp > /tmp/nf-xvfb.log 2>&1 & pids+=("$!")
+for _ in {1..50}; do
+  xdpyinfo -display "$DISPLAY" >/dev/null 2>&1 && break
+  sleep .2
+done
+xdpyinfo -display "$DISPLAY" >/dev/null
+openbox > /tmp/nf-openbox.log 2>&1 & pids+=("$!")
+x11vnc -display "$DISPLAY" -listen 127.0.0.1 -rfbport 5900 -forever -shared -nopw > /tmp/nf-vnc.log 2>&1 & pids+=("$!")
+echo 'Open private forwarded port 6080, then /vnc.html. Run Godot in another terminal with DISPLAY=:99.'
+websockify --web=/usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900 & pids+=("$!")
+wait -n "${pids[@]}"
