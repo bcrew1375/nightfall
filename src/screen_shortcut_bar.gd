@@ -74,8 +74,11 @@ var _hover_clock := 0.0
 var _hover_frame := 0
 var _hover_candidates := {}
 
+var side_bars: SideGrabBars
+
 func _init(owner: Node3D):
 	main = owner
+	side_bars = SideGrabBars.new(owner)
 
 func setup_screen(screen: VRScreen) -> void:
 	if not screen or not screen.shortcut_buttons.is_empty():
@@ -216,6 +219,7 @@ func begin_pointer_frame(delta: float = 0.0) -> void:
 	if not is_instance_valid(browser_screen): browser_screen = null
 	if not is_instance_valid(revealed_screen): revealed_screen = null
 	if not is_instance_valid(pointed_screen): pointed_screen = null
+	side_bars.begin_frame(delta)
 	_hover_clock += maxf(delta, 0.0)
 	_hover_frame += 1
 	if browser_screen:

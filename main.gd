@@ -1222,7 +1222,8 @@ func _update_grab_bar_layers():
 		screen_shortcuts.revealed_screen if screen_shortcuts else null,
 		screen_shortcuts.pointed_screen if screen_shortcuts else null,
 		screen_shortcuts.browser_screen if screen_shortcuts else null,
-		primary_screen, ControllerKeyGuide.current_keys(self) if comp.in_use else {})
+		primary_screen, ControllerKeyGuide.current_keys(self) if comp.in_use else {},
+		screen_shortcuts.side_bars if screen_shortcuts else null)
 
 func exit_app():
 	if browser_prototype:

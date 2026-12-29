@@ -110,6 +110,13 @@ func _hide_bar() -> void:
 	if is_instance_valid(_bar): _bar.hide()
 	if is_instance_valid(_bar_area): _bar_area.collision_layer = 0
 
+## The look of the bar below the screen. `width_px` is the screen's width as drawn.
+static func paint_bar(bar: Panel, primary: bool, held: bool, pointed_at: bool, width_px: float) -> void:
+	var style: StyleBoxFlat = bar.get_theme_stylebox("panel")
+	style.bg_color = Color(ScreenShortcutBar.PRIMARY_BAR_COLOR if primary else Color.WHITE,
+		0.4 if held else (0.15 if pointed_at else 0.05))
+	style.set_corner_radius_all(roundi(6.0 * ScreenShortcutBar.STRIP_WIDTH_RATIO * width_px / ScreenShortcutBar.COMP_VIEWPORT_SIZE.x))
+
 func _update_bar(surface_size: Vector2, margin: float, scale_px: float) -> void:
 	# An open menu reaches down over it.
 	if not _revealed or popup != "" or _screen.controls_locked() or not main.comp.in_use \
@@ -121,10 +128,7 @@ func _update_bar(surface_size: Vector2, margin: float, scale_px: float) -> void:
 		(BAR_RECT.position.y * width + margin) * scale_px)
 	_bar.size = BAR_RECT.size * width * scale_px
 	var held: bool = main.get("grabbed_node") == _screen
-	var rgb: Color = ScreenShortcutBar.PRIMARY_BAR_COLOR if _screen == main.primary_screen else Color.WHITE
-	var style: StyleBoxFlat = _bar.get_theme_stylebox("panel")
-	style.bg_color = Color(rgb, 0.4 if held else (0.15 if hovered == BAR_ACTION else 0.05))
-	style.set_corner_radius_all(roundi(6.0 * ScreenShortcutBar.STRIP_WIDTH_RATIO * width * scale_px / ScreenShortcutBar.COMP_VIEWPORT_SIZE.x))
+	paint_bar(_bar, _screen == main.primary_screen, held, hovered == BAR_ACTION, width * scale_px)
 	_bar.show()
 	var radius := maxf(_screen._comp_cyl_radius, 0.001)
 	var geometry := [bar_hit_rect(), _screen.mesh_size, radius]

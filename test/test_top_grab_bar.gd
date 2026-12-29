@@ -57,6 +57,9 @@ func _frame(trigger := false, grip := false) -> Dictionary:
 		var menu: ScreenTabStrip = owner.screen_sources.menus[screen]
 		menu.update(screen, screen.mesh_size + Vector2(screen.mesh_size.x * 0.054, margin * 2.0), margin,
 			screen == owner.screen_shortcuts.browser_screen)
+		var side_bars: SideGrabBars = owner.screen_shortcuts.side_bars
+		if side_bars.side != 0 and side_bars.screen == screen:
+			side_bars.draw(menu._viewport, screen.mesh_size + Vector2(screen.mesh_size.x * 0.054, margin * 2.0), margin)
 	return hit
 
 func _settle(at: Vector3, frames := 20) -> Dictionary:
@@ -77,6 +80,16 @@ func _place() -> void:
 	for i in 2: await physics_frame
 
 func _run() -> void:
+	await _set_up()
+	for screen in owner.screens: await _test_place(screen)
+	await _test_hidden()
+	await _test_covered()
+	await _test_drag()
+	owner.free()
+	print("All top grab bar tests passed")
+	quit()
+
+func _set_up() -> void:
 	owner = Owner.new()
 	owner.screen_sources = Sources.new()
 	root.add_child(owner)
@@ -121,13 +134,6 @@ func _run() -> void:
 	await _place()
 	for i in 2: _frame()
 	for i in 2: await physics_frame
-	for screen in owner.screens: await _test_place(screen)
-	await _test_hidden()
-	await _test_covered()
-	await _test_drag()
-	owner.free()
-	print("All top grab bar tests passed")
-	quit()
 
 func _test_place(screen: VRScreen) -> void:
 	var menu: ScreenTabStrip = owner.screen_sources.menus[screen]

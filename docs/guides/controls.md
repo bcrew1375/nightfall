@@ -18,6 +18,9 @@ app shortcuts to that hand. PCVR games use their own bindings.
 - A second grab bar sits between a screen and the controls that open above it. It
   does the same as the one below, for when another screen covers that one. It is
   hidden while a menu is open there.
+- Point just outside a screen's left or right edge for a grab bar there too. It
+  only comes up where that space is empty, not next to or in front of another
+  screen.
 - Right thumbstick Y scrolls. Optional **Grip Scroll** replaces right-click
   with grip-drag scrolling; controller mapping must be off. It is off by default.
 - B toggles the menu and A toggles the keyboard with the default primary hand.

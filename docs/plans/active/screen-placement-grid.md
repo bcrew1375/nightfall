@@ -413,7 +413,14 @@ moved without the others.
   under its own controls, which were raised by 0.0185 of the width to fit it. Its
   hit area has the same `grab_bar` role, so both bars take the same path. It
   stops 0.006 of the width above the picture, so that aiming a little over a
-  window's title bar doesn't drag the screen. Not yet tried in the headset.
+  window's title bar doesn't drag the screen. The user could move a covered
+  screen easily with it on a Quest 3 on 2026-12-29.
+- **Side bars:** `SideGrabBars` puts one beside a screen while the strip outside
+  that edge is pointed at. It has to be empty there as seen from both the eyes and
+  the pointer: any collider of another screen, its controls' hover area included,
+  keeps the bar away. In 4,000 simulated random layouts of four screens this
+  raised how often a screen has a bar in reach from 76% to 87% (90% without that
+  rule). Not yet tried in the headset.
 - **Own turn:** `VRScreen.own_turn` is what the grip turned a screen by, on top of
   the angle it is arranged at. Dragging the group, left ☰ and Meta go by
   the arranged angle of the primary, or one twisted by hand would swing the

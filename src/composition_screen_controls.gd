@@ -46,7 +46,7 @@ func setup(scene_root: Node, xr_origin: Node3D, shortcuts: ScreenShortcutBar,
 ## controls are revealed: the headset composites at most 16 layers a frame.
 func update(screens: Array, active: bool, grab_bars_enabled: bool,
 		corners_enabled: bool, revealed_screen: VRScreen, pointed_screen: VRScreen = null, browser_screen: VRScreen = null,
-		primary: VRScreen = null, guide_keys: Dictionary = {}) -> void:
+		primary: VRScreen = null, guide_keys: Dictionary = {}, side_bars: SideGrabBars = null) -> void:
 	for screen in screens:
 		var provider = _scene_root.screen_sources.browser_for_screen(screen) if _scene_root else null
 		# stop() owns the three-frame retirement window. Never submit its
@@ -63,12 +63,14 @@ func update(screens: Array, active: bool, grab_bars_enabled: bool,
 			_show_button_guide(screen)
 			continue
 		var pointed: bool = (screen == revealed_screen or screen == pointed_screen) and not screen.controls_locked()
+		var beside: SideGrabBars = side_bars if side_bars != null and side_bars.side != 0 and side_bars.screen == screen else null
 		_update_corners(
 			screen,
-			active and ((pointed and (corners_enabled or grab_bars_enabled)) or screen == browser_screen),
+			active and ((pointed and (corners_enabled or grab_bars_enabled)) or screen == browser_screen or beside != null),
 			screen == revealed_screen and corners_enabled and pointed and not screen.move_locked(),
 			grab_bars_enabled and pointed,
-			screen == browser_screen)
+			screen == browser_screen,
+			beside)
 
 func set_grab_bar_color(screen: VRScreen, color: Color) -> void:
 	if not screen or not screen.comp_grab_bar_viewport:
@@ -99,7 +101,7 @@ static func grab_strip_rect(mesh_size: Vector2, grab_y: float, surface_size: Vec
 		margin + mesh_size.y * 0.5 - grab_y - strip_size.y * 0.5) * scale_px,
 		strip_size * scale_px)
 
-func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab_visible := false, browser_visible := false) -> void:
+func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab_visible := false, browser_visible := false, side_bars: SideGrabBars = null) -> void:
 	var layer := screen.comp_corner_layer
 	if not layer or not screen.comp_corner_viewport:
 		return
@@ -145,6 +147,7 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 		rect.visible = artwork_visible
 	if menu:
 		menu.update(screen, surface_size, margin, browser_visible)
+	if side_bars: side_bars.draw(viewport, surface_size, margin)
 	if _scene_root and _scene_root.get("placement_grid") != null:
 		_scene_root.placement_grid.update_composition_guide(screen, surface_size)
 	_set_layer_active(layer, active)
