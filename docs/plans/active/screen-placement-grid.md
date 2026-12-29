@@ -388,10 +388,14 @@ moved without the others.
   so lying down, one dragged overhead tilts to match. This replaces the hand
   tilt (two thirds of the hand's pitch), which left a tall screen askew overhead
   with one edge much nearer. One that was turned aside comes round as it is
-  moved. A sideways lean, given by the grip or left ☰, survives the drag. (For a
-  while another screen came to line up with the primary instead. Wherever it was
-  made to line up, it looked askew or rocked somewhere else, so now its angle is
-  the user's to set.)
+  moved. The primary keeps a sideways lean, given by the grip or left ☰. Any
+  other screen comes to lean as the primary does: a lean the tilted grid had
+  given one stayed for good once it was off the grid, and looked askew next to
+  the primary. (For a while another screen came to line up with the primary in
+  every direction instead. Wherever it was made to line up, it looked askew or
+  rocked somewhere else, so it only takes on the lean.)
+- **Nearest:** a screen can be pulled in to 0.3 m. A 1 m minimum pushed screens
+  set closer than that away as soon as they were dragged.
 - **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
   hand, twist included, and it stays at the angle it is left. It moves
   alone and leaves the grid until it is dragged with the trigger. With Grid Mode on, the primary takes the screens on the grid

@@ -292,6 +292,9 @@ func _test_recentre() -> void:
 	# Lost far overhead, it comes back upright at eye level.
 	node.global_position = Vector3(0, 30, -1)
 	assert(stability._reset_place(node, Vector3.ZERO, Vector3.UP).is_equal_approx(Vector3(8, 0, 0)))
+	# One set closer than a metre stays that close.
+	node.global_transform = Transform3D(Basis(), Vector3(0, 0, -0.6))
+	assert(stability._reset_place(node, Vector3.ZERO, Vector3.UP).is_equal_approx(Vector3(0.6, 0, 0)))
 	fake.free()
 	# Having walked off, it is as far away as it was from there.
 	assert(is_equal_approx(WorkspaceStability.recentre_distance(Vector3(0, 1.2, -8), Vector3(0, 1.2, 0), Vector3(0, 1.2, -3)), 5.0))

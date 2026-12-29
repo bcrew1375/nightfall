@@ -80,6 +80,35 @@ func _init() -> void:
 		was = leaned.pose(Transform3D(Basis(Vector3.UP, step * 0.01) * on_leaning.basis, hand_at), VIEWER, 1.0, 10.0)
 		assert(absf(ScreenGrab.roll_of(was.basis) - 0.5) < 0.001)
 
+	# Another screen comes to lean as the main one does, whatever the grid or the
+	# grip had left it with, and without a jump.
+	for main_lean in [0.0, 0.3]:
+		var crooked := Transform3D(Basis.from_euler(Vector3(0.17, -0.9, 0)) * Basis(Vector3.BACK, -0.18), Vector3(4, 1.2, -1))
+		var on_crooked := _aim(hand_at, crooked.origin)
+		var beside := ScreenGrab.new(crooked, crooked.origin, on_crooked, VIEWER)
+		var main_screen := Basis(Vector3.RIGHT, -0.1) * Basis(Vector3.BACK, main_lean)
+		beside.lean_with(main_screen, main_screen)
+		was = crooked
+		for step in 121:
+			var now := beside.pose(Transform3D(Basis(Vector3.UP, step * 0.01) * on_crooked.basis, hand_at), VIEWER, 0.3, 10.0)
+			assert(now.basis.get_rotation_quaternion().angle_to(was.basis.get_rotation_quaternion()) < 0.1)
+			was = now
+		assert(was.basis.z.dot((VIEWER - was.origin).normalized()) > 0.999)
+		assert(absf(was.origin.x) < 1.5, "In front, about where the main screen is")
+		assert(absf(ScreenGrab.roll_of(was.basis) - main_lean) < 0.03, "Leans like it: %s" % ScreenGrab.roll_of(was.basis))
+		assert(was.basis.is_equal_approx(beside.arranged), "With no turn of its own left")
+
+	# A screen close by stays close, and can be pulled closer.
+	for held_by_grip in [false, true]:
+		var near := Transform3D(Basis(), Vector3(0, 1.2, -0.6))
+		var on_near := _aim(Vector3(0.05, 1.1, -0.3), near.origin)
+		var close := ScreenGrab.new(near, near.origin, on_near, VIEWER)
+		close.free = held_by_grip
+		was = close.pose(on_near, VIEWER, ReachLimit.MIN_SCREEN_DISTANCE, 10.0)
+		assert(was.is_equal_approx(near), "Taking hold of it doesn't push it away")
+		for step in 30: was = close.pose(on_near.translated(on_near.basis.z * step * 0.002), VIEWER, ReachLimit.MIN_SCREEN_DISTANCE, 10.0)
+		assert(was.origin.distance_to(VIEWER) < 0.55)
+
 	# So does one picked up high above the viewer, where only a screen facing
 	# straight down has no telling.
 	var high := WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(75.0)), VIEWER), 5.0)

@@ -157,6 +157,33 @@ func _test_carry() -> void:
 		"The other screen isn't swung round: %s" % [results])
 	assert(absf(results[1][2] - results[0][2]) > 0.4, "The primary keeps its sideways twist")
 
+## A screen that leaned on the grid is level like the main one once dragged with
+## the trigger off it, from the press on.
+func _test_lean_off_grid() -> void:
+	var primary: VRScreen = owner.screens[0]
+	var other: VRScreen = owner.screens[1]
+	owner.settings.grid_mode_enabled = false
+	owner.settings.placement_grid_shape = ScreenPlacementGrid.Shape.SPHERE
+	primary.own_turn = Quaternion.IDENTITY
+	primary.global_transform = Transform3D(Basis(Vector3.RIGHT, 0.25), Vector3(0, 1, -4))
+	other.global_transform = Transform3D(Basis(Vector3.UP, -0.8) * Basis(Vector3.BACK, -0.18), Vector3(4, 0, -4))
+	other.own_turn = Quaternion.IDENTITY
+	other.grid_mode = false
+	owner.placement_grid._leave_surface(other)
+	for i in 2: await physics_frame
+	_aim(other.grab_bar.global_position)
+	var hand := owner.hand_raycast.global_transform
+	_frame(true, false)
+	assert(owner.grabbed_node == other)
+	for step in 60:
+		owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, step * 0.008), Vector3.ZERO) * hand
+		for i in 30: hands._screen_grab.steady(owner.hand_raycast.global_transform, 0.1)
+		_frame(true, false)
+	assert(not other.on_surface())
+	assert(absf(ScreenGrab.roll_of(other.global_basis)) < 0.01, "Level: %s" % ScreenGrab.roll_of(other.global_basis))
+	assert(other.global_basis.z.dot((owner.xr_camera.global_position - other.global_position).normalized()) > 0.999)
+	_let_go()
+
 ## In Grid Mode, gripping the primary takes the screens on the grid along, from
 ## the press to letting go, and left ☰ straightens them as one piece.
 func _test_grid_goes_along() -> void:
@@ -369,6 +396,7 @@ func _run() -> void:
 	_let_go()
 	held.room_held = false
 	await _test_carry()
+	await _test_lean_off_grid()
 	await _test_grid_goes_along()
 	await _test_loose_stays()
 	owner.free()

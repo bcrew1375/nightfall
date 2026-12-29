@@ -1408,6 +1408,9 @@ func _grab_screen(bar: Node3D, active_raycast: RayCast3D) -> void:
 	_grab_start_own_turn = main.grabbed_node.own_turn
 	_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
 		active_raycast.global_transform, main.xr_camera.global_position, arranged.basis)
+	var primary: VRScreen = main.primary_screen
+	if primary != null and main.grabbed_node != primary and main.grabbed_node is VRScreen:
+		_screen_grab.lean_with(primary.global_basis, primary.arranged_transform().basis)
 	_set_grab_bar_color(bar, _bar_base_color(main.grabbed_node), 0.3)
 
 func _is_still_holding() -> bool:

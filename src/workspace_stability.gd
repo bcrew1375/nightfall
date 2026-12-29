@@ -451,7 +451,7 @@ func _reset_place(primary: VRScreen, viewer: Vector3, up: Vector3) -> Vector3:
 	var pitch := -asin(clampf(primary.global_basis.z.normalized().dot(up), -1.0, 1.0))
 	var height := offset.dot(up)
 	var distance := held_distance(primary, offset.length())
-	return Vector3(sqrt(maxf(distance * distance - height * height, 1.0)), height, pitch)
+	return Vector3(sqrt(maxf(distance * distance - height * height, pow(minf(distance, 1.0), 2.0))), height, pitch)
 
 ## Hold left ☰ (#121): the screens straight ahead, leaning sideways as the head
 ## does, at the height and up/down angle they are, as arranged and within reach,

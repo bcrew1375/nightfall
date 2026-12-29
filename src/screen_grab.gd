@@ -18,10 +18,10 @@ const PUSH_SLACK := 0.03
 const PUSH_FROM := 0.5
 const PUSH_WHOLLY := 0.8
 const TURN_METRES := 0.3
-const MIN_REACH := 0.5
+const MIN_REACH := 0.1
 ## A screen that didn't face the viewer turns to as it is moved: two thirds of
 ## the way for each of these (radians) the pointer turns.
-const FACING_TURN := 0.15
+const FACING_TURN := 0.08
 ## The highest and lowest it goes. Over the top it would be upside down.
 const MAX_ELEVATION := deg_to_rad(85.0)
 ## The most it goes round, in radians for each one the pointer turns. By the
@@ -53,11 +53,18 @@ var _elevation := 0.0
 var _line := Vector3.FORWARD # From the viewer to the grabbed point.
 var _askew := Quaternion.IDENTITY # What the screen was turned from that when grabbed.
 var _turned := 0.0 # Radians the pointer has turned since.
-var _lean := 0.0 # Sideways, given to it on purpose (the grip, left ☰).
+var _lean := 0.0 # Sideways.
 ## The screen's basis without the turn the grip gave it (VRScreen.own_turn).
 var arranged := Basis.IDENTITY
 var _arranged_lean := 0.0
 var _arranged_askew := Quaternion.IDENTITY
+## Which way is up for the main screen as it is, and as arranged, when this is
+## another one: it comes to lean as that one does. A lean left over from the
+## grid, or from the grip, looks crooked beside it. null: it keeps its lean.
+var _group_up: Variant = null
+var _arranged_up: Variant = null
+var _first_lean := 0.0
+var _first_arranged_lean := 0.0
 var _basis := Basis.IDENTITY # The screen's and the hand's when grabbed.
 var _hand_basis := Basis.IDENTITY
 var _point := Vector3.ZERO # The grabbed point, from the screen's centre and unrotated.
@@ -92,6 +99,8 @@ func _init(screen: Transform3D, point: Vector3, hand: Transform3D, viewer: Vecto
 	arranged = without_turn.orthonormalized() if without_turn != null else basis
 	_lean = _lean_of(basis)
 	_arranged_lean = _lean_of(arranged)
+	_first_lean = _lean
+	_first_arranged_lean = _arranged_lean
 	_line = (point - viewer).normalized()
 	_askew = (_facing(_lean).inverse() * basis).get_rotation_quaternion()
 	_arranged_askew = (_facing(_arranged_lean).inverse() * arranged).get_rotation_quaternion()
@@ -157,6 +166,21 @@ static func roll_of(basis: Basis) -> float:
 static func _lean_of(basis: Basis) -> float:
 	return roll_of(basis) if absf(basis.z.y) < 0.999 else 0.0
 
+## `main_screen`: the main screen's basis; `main_arranged`: without the grip's turn.
+func lean_with(main_screen: Basis, main_arranged: Basis) -> void:
+	_group_up = _up_of(main_screen.orthonormalized())
+	_arranged_up = _up_of(main_arranged.orthonormalized())
+
+## Which way is up for screens arranged around one with this basis.
+static func _up_of(basis: Basis) -> Vector3:
+	return Basis(basis.z, _lean_of(basis)) * Vector3.UP
+
+## The lean that is upright by `up` for a screen here; `otherwise` if it faces along it.
+func _lean_by(up: Vector3, otherwise: float) -> float:
+	var back := _facing(0.0).z
+	var right := up.cross(back)
+	return upright(back).x.signed_angle_to(right.normalized(), back) if right.length() > 0.05 else otherwise
+
 ## Squarely facing the viewer, where the screen is.
 func _facing(lean: float) -> Basis:
 	return Basis(Vector3.UP, _round) * Basis(Vector3.RIGHT, _elevation) * Basis(Vector3.BACK, lean)
@@ -209,6 +233,9 @@ func pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: float) -
 	# Viewer and screen turn as one piece, so the grabbed point stays as far from
 	# the viewer too: where the pointer meets that sphere is where it goes.
 	var squared := 1.0 - exp(-_turned / FACING_TURN)
+	if _group_up != null:
+		_lean = lerp_angle(_first_lean, _lean_by(_group_up, _lean), squared)
+		_arranged_lean = lerp_angle(_first_arranged_lean, _lean_by(_arranged_up, _arranged_lean), squared)
 	var askew := Basis(_askew.slerp(Quaternion.IDENTITY, squared))
 	var held := askew * _point - Vector3(0, 0, _away)
 	var from := hand.origin - viewer
