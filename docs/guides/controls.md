@@ -36,6 +36,7 @@ app shortcuts to that hand. PCVR games use their own bindings.
   chosen in the menu. It does not cycle between Stretch and Crop.
 - Point at grab bars or corner handles to move or resize screens. A screen follows
   the pointer; move your hand away or closer to push or pull it, from 1 m to 10 m.
+  Resizing keeps a screen's distance, and the opposite corner where you see it.
   How near and far also depends on its size: a 16:9 screen is always between a
   quarter of and four times as wide as it is far away.
   Dragging the main screen with the trigger carries the others along. Browser

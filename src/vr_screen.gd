@@ -750,6 +750,45 @@ func begin_corner_resize():
 	_corner_snap = ScreenPlacementGrid.SlowSnap.new()
 	_corner_set_width = 0.0
 	corner_limits = Vector2.ZERO
+	_corner_hold = null
+
+## Off the grid the screen goes round the viewer as it is resized: the other corner
+## stays put in their view, and the screen as far away and at the same angle to
+## them. Kept flat in place instead, a much larger one ended up far off and askew.
+var _corner_hold: ScreenGrab = null
+var _corner_viewer := Vector3.ZERO
+## The width by the pointer, and what to add to it for the one it has.
+var _corner_extra := 0.0
+
+func _goes_round_viewer() -> bool:
+	return not on_surface() and not room_held and not main.settings.grid_mode_enabled and is_instance_valid(main.xr_camera)
+
+## The width that would put the corner under the pointer, as the screen is now. NAN: it points elsewhere.
+func _width_pointed_at(ray_origin: Vector3, ray_dir: Vector3, diagonal: Vector2) -> float:
+	var pose := global_transform.orthonormalized()
+	var towards := ray_dir.dot(pose.basis.z)
+	if towards > -0.01: return NAN
+	var hit := pose.affine_inverse() * (ray_origin + ray_dir * ((pose.origin - ray_origin).dot(pose.basis.z) / towards))
+	return mesh_size.x * 0.5 + Vector2(hit.x, hit.y).dot(diagonal) / diagonal.length_squared()
+
+func _resize_round_viewer(ray_origin: Vector3, ray_dir: Vector3, aspect: float, corner_idx: int, diagonal: Vector2) -> void:
+	if _corner_set_width > 0.0:
+		if _corner_set_from == null: _resize_from_corner(_corner_set_width, aspect, corner_idx)
+		var now := _width_pointed_at(ray_origin, ray_dir, diagonal)
+		if is_nan(now): return
+		if _corner_set_from == null:
+			_corner_set_from = now
+			return
+		if absf(now - _corner_set_from) < CORNER_SET_SLACK * _corner_set_width: return
+		# The hand goes on from here, without a jump.
+		_corner_extra = _corner_set_width - now
+		_corner_set_width = 0.0
+	# Resizing turns it, which changes where the pointer meets it. This settles at once.
+	for i in 3:
+		var width := _width_pointed_at(ray_origin, ray_dir, diagonal)
+		if is_nan(width): break
+		_resize_from_corner(width + _corner_extra, aspect, corner_idx, false)
+	_rebuild_resized()
 
 ## The least and most the corner can make it wide, by how far away it was when
 ## taken hold of (ReachLimit.width_limits()). Zero: only the shape counts.
@@ -780,6 +819,11 @@ func corner_surface_point(index: int) -> Vector3:
 	return Vector3(x_sign * sin(angle) * radius, y_sign * mesh_size.y * 0.5, radius * (1.0 - cos(angle)))
 
 func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int, tile_aspect: float) -> void:
+	var aspect := maxf(tile_aspect, 0.01)
+	var diagonal := Vector2(-1.0 if corner_idx in [0, 2] else 1.0, (1.0 if corner_idx < 2 else -1.0) / aspect)
+	if _corner_hold != null:
+		_resize_round_viewer(ray_origin, ray_dir, aspect, corner_idx, diagonal)
+		return
 	if not _corner_resize_started:
 		_corner_start_transform = global_transform
 	var plane_normal := _corner_start_transform.basis.z
@@ -795,11 +839,12 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 		# On a grid surface the footprint's corner stays put, not the panel's.
 		_corner_pinned_world = surface_pose() * grid_corner_point(3 - corner_idx) if on_surface() \
 			else to_global(corner_surface_point(3 - corner_idx))
+		if _goes_round_viewer():
+			_corner_viewer = main.xr_camera.global_position
+			_corner_hold = ScreenGrab.new(global_transform, _corner_pinned_world, Transform3D(Basis(), ray_origin), _corner_viewer, arranged_transform().basis)
+			var pointed_at := _width_pointed_at(ray_origin, ray_dir, diagonal)
+			_corner_extra = mesh_size.x - pointed_at if not is_nan(pointed_at) else 0.0
 		return
-	var aspect := maxf(tile_aspect, 0.01)
-	var x_sign := -1.0 if corner_idx in [0, 2] else 1.0
-	var y_sign := 1.0 if corner_idx < 2 else -1.0
-	var diagonal := Vector2(x_sign, y_sign / aspect)
 	if _corner_set_width > 0.0:
 		if _corner_set_from == null: _corner_set_from = hit
 		var off: Vector3 = hit - _corner_set_from
@@ -820,11 +865,19 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 		width = diagonal_size.x / diagonal.length()
 	_resize_from_corner(width, aspect, corner_idx)
 
-func _resize_from_corner(width: float, aspect: float, corner_idx: int) -> void:
+func _resize_from_corner(width: float, aspect: float, corner_idx: int, rebuild := true) -> void:
 	var limits := corner_limits if corner_limits != Vector2.ZERO else Vector2(min_width(aspect), MAX_WIDTH)
 	# One already past a limit may stay so, but goes no further.
 	width = clampf(width, minf(limits.x, mesh_size.x), maxf(limits.y, mesh_size.x))
-	set_pinned_size(width, aspect, 3 - corner_idx, _corner_pinned_world)
+	if _corner_hold != null:
+		mesh_size = Vector2(width, width / aspect)
+		var pose := _corner_hold.keep_in_line(corner_surface_point(3 - corner_idx), _corner_viewer)
+		global_position = pose.origin
+		rotation = pose.basis.get_euler()
+		note_own_turn(_corner_hold.arranged)
+		if rebuild: _rebuild_resized()
+	else:
+		set_pinned_size(width, aspect, 3 - corner_idx, _corner_pinned_world)
 	set_meta(&"placement_grid_owned", true)
 	grid_pos = Vector2i(-1, -1)
 
@@ -848,6 +901,9 @@ func set_pinned_size(width: float, aspect: float, pinned_corner: int, pinned_wor
 		var correction := pinned_world - to_global(corner_surface_point(pinned_corner))
 		global_position += correction
 		if correction.length_squared() < 0.0000000001: break
+	_rebuild_resized()
+
+func _rebuild_resized() -> void:
 	if is_flat() and mesh is QuadMesh:
 		mesh.size = mesh_size
 		set_collision_flat()
@@ -859,6 +915,7 @@ func set_pinned_size(width: float, aspect: float, pinned_corner: int, pinned_wor
 func end_corner_resize():
 	_corner_resize_started = false
 	corner_limits = Vector2.ZERO
+	_corner_hold = null
 
 static func _make_corner_texture(corner: String, size: int = 128, thickness: int = 20, opacity: float = 0.08) -> ImageTexture:
 	var img = Image.create(size, size, false, Image.FORMAT_RGBA8)

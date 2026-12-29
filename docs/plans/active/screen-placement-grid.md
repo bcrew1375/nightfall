@@ -397,6 +397,12 @@ moved without the others.
   the primary. (For a while another screen came to line up with the primary in
   every direction instead. Wherever it was made to line up, it looked askew or
   rocked somewhere else, so it only takes on the lean.)
+- **Resizing off the grid:** the screen goes round the viewer as it grows: the
+  opposite corner stays where it is seen, the screen as far away and at the same
+  angle to the viewer. Growing in its own plane, one taken from 3.1 m to four
+  times as wide on 2026-12-29 ended up 7 m away and 56 degrees askew, and Text
+  Smoothing, which goes by a screen that faces the viewer, did nothing on it. On a
+  grid the opposite corner stays put as before. Not yet tried in the headset.
 - **Limits:** no closer than 1 m. Its shorter side is at least 9/64 of its
   distance (a 16:9 screen is then a quarter as wide as it is far away, 14 degrees)
   and its longer side at most four times it: larger than the view, on request, with

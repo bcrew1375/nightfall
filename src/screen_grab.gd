@@ -214,6 +214,15 @@ func _move_to(held: Vector3, line: Vector3, turned: float) -> void:
 	# Not round there yet: it waits overhead instead of coming down on this side.
 	_elevation = lerpf(up, highest if up > 0.0 else lowest, smoothstep(0.0, PI / 3.0, absf(left)))
 
+## Where the screen goes for a point of it, `at` from its centre and unrotated, to be
+## in the direction the grabbed point was: as far away and as much askew as it was.
+func keep_in_line(at: Vector3, viewer: Vector3) -> Transform3D:
+	var askew := Basis(_askew)
+	_move_to(askew * at - Vector3(0, 0, _away), _line, TAU)
+	var facing := _facing(_lean)
+	arranged = _facing(_arranged_lean) * Basis(_arranged_askew)
+	return Transform3D(facing * askew, viewer - facing.z * _away)
+
 ## How much of the hand's movement is a push or pull.
 func _push_share(moved: Vector3, turned: float, forward: Vector3) -> float:
 	var share := 1.0 - exp(-_delta / 0.05)
