@@ -420,7 +420,7 @@ moved without the others.
   the pointer: any collider of another screen, its controls' hover area included,
   keeps the bar away. In 4,000 simulated random layouts of four screens this
   raised how often a screen has a bar in reach from 76% to 87% (90% without that
-  rule). Not yet tried in the headset.
+  rule). The user confirmed on a Quest 3 on 2026-12-29 that they work well.
 - **Own turn:** `VRScreen.own_turn` is what the grip turned a screen by, on top of
   the angle it is arranged at. Dragging the group, left ☰ and Meta go by
   the arranged angle of the primary, or one twisted by hand would swing the
