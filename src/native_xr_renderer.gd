@@ -493,7 +493,7 @@ func process_frame(new_frame: bool) -> void:
 		else:
 			delay_frames = depth_sync_delay_frames(
 				main.depth_estimator.depth_source_age_ms,
-				main.settings.host.stream_fps,
+				main.settings_controller.desktop_stream_fps(),
 				main.depth_estimator._native_depth_capture_active)
 	renderer.set_depth_sync(depth_sync_enabled, delay_frames)
 	# Meteor has independent server-side refinement switches. Do not process
