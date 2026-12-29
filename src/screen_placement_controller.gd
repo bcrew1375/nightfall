@@ -467,11 +467,13 @@ static func group_pose(owner: Node3D, primary: VRScreen) -> Transform3D:
 static func loose_delta(owner: Node3D, primary: VRScreen, delta: Transform3D) -> Transform3D:
 	return delta * group_pose(owner, primary) * primary.arranged_transform().affine_inverse()
 
+## Takes it off the grid for now. It still belongs there: reshape() lays it back.
 func _free(screen: VRScreen) -> void:
-	if screen.on_surface(): _leave_surface(screen)
+	if screen.on_surface():
+		_leave_surface(screen)
+		screen.set_meta(&"placement_grid_owned", true)
 	screen.grid_mode = false
 	screen.grid_pos = Vector2i(-1, -1)
-	if screen.has_meta(&"placement_grid_owned"): screen.remove_meta(&"placement_grid_owned")
 
 ## Resizing on a surface: keep the pinned corner at its surface coordinates.
 func place_pinned(screen: VRScreen, pinned_corner: int, pinned_world: Vector3) -> void:

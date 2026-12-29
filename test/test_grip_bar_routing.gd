@@ -226,6 +226,52 @@ func _test_grid_goes_along() -> void:
 	owner.settings.secondary_screens_locked = false
 	owner.settings.grid_mode_enabled = false
 
+## A screen the grip or a typed distance took off the grid stays loose, until
+## Grid Mode is turned on again or the shape changes: then it is back on it, and
+## Grid Curve moves it. One that was never on it stays free.
+func _test_back_on_grid() -> void:
+	var primary: VRScreen = owner.screens[0]
+	var other: VRScreen = owner.screens[1]
+	var grid := owner.placement_grid
+	var shapes := [ScreenPlacementGrid.Shape.CYLINDER, ScreenPlacementGrid.Shape.SPHERE]
+	for shape in shapes:
+		for case in ["grip", "distance", "shape", "never"]:
+			owner.settings.grid_mode_enabled = true
+			owner.settings.placement_grid_shape = shape
+			for screen in owner.screens:
+				screen.own_turn = Quaternion.IDENTITY
+				grid._leave_surface(screen)
+				screen.remove_meta(&"placement_grid_owned")
+			primary.global_transform = Transform3D(Basis(), Vector3(0, 0, -4))
+			other.global_transform = Transform3D(Basis(Vector3.UP, -0.8), Vector3(4, 0, -4))
+			grid.set_curve(0)
+			grid.reshape()
+			if case != "never":
+				grid.adhere(other)
+				assert(other.on_surface())
+			if case == "distance": grid.set_distance(other, 5.0)
+			else: grid.take_off_grid(other)
+			assert(not other.on_surface() and not other.grid_mode)
+			var loose := other.global_transform
+			grid.set_curve(70)
+			assert(other.global_transform.is_equal_approx(loose), "Taken off, it stays")
+			grid.set_curve(0)
+			if case == "shape":
+				owner.settings.placement_grid_shape = shapes[1 - shapes.find(shape)]
+				grid.reshape()
+			else:
+				owner.settings.grid_mode_enabled = false
+				grid.reshape()
+				assert(other.global_transform.is_equal_approx(loose), "Also with the grid turned off")
+				owner.settings.grid_mode_enabled = true
+				grid.reshape()
+			assert(other.on_surface() == (case != "never"), case)
+			var flat := other.global_transform
+			grid.set_curve(70)
+			assert((other.global_basis.z.angle_to(flat.basis.z) > 0.2) == (case != "never"), "The curve turns those on it")
+	grid.set_curve(0)
+	owner.settings.grid_mode_enabled = false
+
 ## With one screen on the grid and one loose, the grip turns the first two and
 ## leaves the loose one, which the trigger then carries as if nothing was turned.
 func _test_loose_stays() -> void:
@@ -397,6 +443,7 @@ func _run() -> void:
 	held.room_held = false
 	await _test_carry()
 	await _test_lean_off_grid()
+	_test_back_on_grid()
 	await _test_grid_goes_along()
 	await _test_loose_stays()
 	owner.free()

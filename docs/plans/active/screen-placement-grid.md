@@ -193,7 +193,8 @@ be one surface, so screens just line up next to each other.
   corner's surface position; a primary resized on the sphere may sit off the
   equator, and the anchor frame accounts for that.
 - **Changing shape or grid mode** lays every grid screen onto the new surface
-  where it is.
+  where it is, also one the grip or a typed distance had taken off it. A screen
+  that was never on it, such as a browser that didn't fit, stays free.
 
 Validation (2026-11-17): new tests cover the following, and the full GDScript
 suite passes:
@@ -398,7 +399,8 @@ moved without the others.
   set closer than that away as soon as they were dragged.
 - **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
   hand, twist included, and it stays at the angle it is left. It moves
-  alone and leaves the grid until it is dragged with the trigger. With Grid Mode on, the primary takes the screens on the grid
+  alone and leaves the grid until it is dragged with the trigger, or the shape
+  or Grid Mode is switched. With Grid Mode on, the primary takes the screens on the grid
   along instead, turning with it as one piece; ones off the grid stay where they
   are. That press is no right-click.
   In a 3D room that holds the screen, the grip does nothing on the bar. Nor does

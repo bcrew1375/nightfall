@@ -627,7 +627,7 @@ func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController
 	assert(is_equal_approx(controller.distance(secondary), 3.0) and primary.global_position == stays)
 	assert(not secondary.on_surface() and not secondary.grid_mode and owner.workspace_stability.reset_target() == 8.0)
 	controller.reshape()
-	assert(is_equal_approx(controller.distance(secondary), 3.0), "It stays there when the grid is laid out again")
+	assert(secondary.on_surface(), "It is back on the grid when that is laid out again")
 	assert(controller.set_distance(secondary, 500.0) and is_equal_approx(controller.distance(secondary), ReachLimit.MAX_SCREEN_DISTANCE))
 	# Dragging it puts it back on the grid.
 	controller.drag(secondary, 0.016)
