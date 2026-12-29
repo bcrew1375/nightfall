@@ -1598,8 +1598,7 @@ void NightfallXrRenderer::stop_stream() {
 			if (warp_fbo) glDeleteFramebuffers(1, &warp_fbo);
 			if (crop_sample_fbo) glDeleteFramebuffers(1, &crop_sample_fbo);
 			if (crop_sample_texture) glDeleteTextures(1, &crop_sample_texture);
-			if (shrink_texture) glDeleteTextures(1, &shrink_texture);
-			if (shrink_fbo) glDeleteFramebuffers(1, &shrink_fbo);
+			free_shrink_copy(primary_copy);
 			if (shrink_program) glDeleteProgram(shrink_program);
 			if (fine_texture) glDeleteTextures(1, &fine_texture);
 			if (fine_fbo) glDeleteFramebuffers(1, &fine_fbo);
@@ -1666,7 +1665,8 @@ void NightfallXrRenderer::stop_stream() {
 		crop_sample_next_pbo = 0;
 		crop_sample_pbos[0] = crop_sample_pbos[1] = 0;
 		crop_sample_fbo = crop_sample_texture = 0;
-		shrink_texture = shrink_fbo = shrink_program = 0;
+		primary_copy = ShrinkCopy();
+		shrink_program = 0;
 		shrink_failed = false;
 		fine_texture = fine_fbo = fine_program = 0;
 		fine_failed = false;
@@ -2591,7 +2591,8 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 	const int pictures = one_picture ? 1 : 2;
 	drawn_scale = 1; // draw_shrunk() may make it 2
 	const bool shrunk = one_picture && !source_is_2d && !use_hdr && !use_picture && !use_crt && !debug_solid_color &&
-			display_key.a <= 0.0f && draw_shrunk(source_texture_id, source_matrix, display_crop);
+			display_key.a <= 0.0f && draw_shrunk(source_texture_id, source_matrix, display_crop, pending_shown,
+					video_width, video_height, BEZEL_RESERVE, primary_copy);
 	for (int eye = 0; eye < (shrunk ? 0 : pictures); eye++) {
 		glViewport(eye * output_width + BEZEL_RESERVE, BEZEL_RESERVE, video_width, video_height);
 		float disparity = (eye == 0) ? p_separation : -p_separation;
@@ -3185,6 +3186,8 @@ bool NightfallXrRenderer::apply_pending_secondaries() {
 				next[i].images = secondaries[i].images;
 				next[i].image_count = secondaries[i].image_count;
 				next[i].rendered = secondaries[i].rendered;
+				next[i].copy = secondaries[i].copy;
+				secondaries[i].copy = ShrinkCopy();
 				secondaries[i].swapchain = XR_NULL_HANDLE;
 				secondaries[i].images = nullptr;
 				secondaries[i].image_count = 0;
@@ -3245,7 +3248,9 @@ bool NightfallXrRenderer::create_secondary_swapchain(SecondaryScreen &p_screen) 
 	return true;
 }
 
+// Our EGL context must be current.
 void NightfallXrRenderer::destroy_secondary_swapchain(SecondaryScreen &p_screen) {
+	free_shrink_copy(p_screen.copy);
 	if (p_screen.swapchain != XR_NULL_HANDLE) {
 		pfn_xrDestroySwapchain(p_screen.swapchain);
 		p_screen.swapchain = XR_NULL_HANDLE;
@@ -3338,7 +3343,7 @@ void NightfallXrRenderer::render_secondary_screens(uint32_t p_oes_texture_id, co
 		glUniformMatrix4fv(uniforms.texmatrix, 1, GL_FALSE, matrix);
 		glUniform1f(uniforms.frame_width, (float)screen.pixel_width);
 		glUniform2f(uniforms.source_size, (float)screen.pixel_width, (float)screen.pixel_height);
-		glUniform2f(uniforms.shown, 0, 0); // As for the primary: too slow per screen.
+		glUniform2f(uniforms.shown, 0, 0); // Averaged by draw_shrunk(), as the primary is.
 		glUniform1f(uniforms.shrink_window, pending_shrink_window);
 		const int out_w = screen.pixel_width + 16, out_h = screen.pixel_height + 16;
 		if (pending_bezel_enabled) {
@@ -3349,7 +3354,12 @@ void NightfallXrRenderer::render_secondary_screens(uint32_t p_oes_texture_id, co
 		} else {
 			glViewport(0, 0, out_w, out_h);
 		}
-		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		const bool shrunk = !use_hdr && !use_picture && !debug_solid_color && display_key.a <= 0.0f &&
+				draw_shrunk(p_oes_texture_id, matrix, screen.display_crop, screen.shown, screen.pixel_width,
+						screen.pixel_height, pending_bezel_enabled ? BEZEL_RESERVE : 0, screen.copy);
+		if (!shrunk) {
+			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		}
 		XrSwapchainImageReleaseInfo release_info = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
 		pfn_xrReleaseSwapchainImage(screen.swapchain, &release_info);
 		screen.rendered = true;
@@ -3483,72 +3493,88 @@ float NightfallXrRenderer::get_warp_gpu_ms() {
 	return 0.0f;
 }
 
-// Draws the left half of the swapchain image through SHRINK_FRAGMENT_SRC. The
-// caller has bound warp_fbo and the vertices. False, with nothing drawn and the
+// Draws one screen of p_width x p_height stream pixels through SHRINK_FRAGMENT_SRC,
+// p_border pixels from the bottom left corner of the target; 0 stretches it over
+// the reserved borders too. p_shown is the panel pixels it spans. The caller has
+// bound warp_fbo and the vertices. False, with nothing drawn and the
 // caller's program and texture bound again, when the screen isn't being shrunk
 // or this path can't be used.
-bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_matrix, const float *p_crop) {
+bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_matrix, const float *p_crop, const float *p_shown,
+		int p_width, int p_height, int p_border, ShrinkCopy &p_copy) {
 	if (shrink_failed || shrink_program == 0 || depth_sync_copy_program == 0 || !srgb_write_control ||
-			swapchain_format != GL_SRGB8_ALPHA8 || pending_shown[0] <= 0.0f || pending_shown[1] <= 0.0f ||
-			std::fmax(video_width * p_crop[2] / pending_shown[0], video_height * p_crop[3] / pending_shown[1]) < 1.01f) {
+			swapchain_format != GL_SRGB8_ALPHA8 || p_shown[0] <= 0.0f || p_shown[1] <= 0.0f ||
+			std::fmax(p_width * p_crop[2] / p_shown[0], p_height * p_crop[3] / p_shown[1]) < 1.01f) {
 		return false;
 	}
 	GLint caller_program = 0;
 	glGetIntegerv(GL_CURRENT_PROGRAM, &caller_program);
 	glActiveTexture(GL_TEXTURE0);
-	const bool kept = shrink_texture != 0;
+	const bool primary = &p_copy == &primary_copy;
+	if (p_copy.width != p_width || p_copy.height != p_height) free_shrink_copy(p_copy);
+	const bool kept = p_copy.texture != 0;
 	if (!kept) {
-		glGenTextures(1, &shrink_texture);
-		glBindTexture(GL_TEXTURE_2D, shrink_texture);
-		glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, video_width, video_height);
+		p_copy.width = p_width;
+		p_copy.height = p_height;
+		glGenTextures(1, &p_copy.texture);
+		glBindTexture(GL_TEXTURE_2D, p_copy.texture);
+		glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, p_width, p_height);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glGenFramebuffers(1, &shrink_fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, shrink_fbo);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shrink_texture, 0);
+		glGenFramebuffers(1, &p_copy.fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, p_copy.fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p_copy.texture, 0);
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
 			XR_LOGE("Shrink copy unavailable; using the one-pass filter");
 			shrink_failed = true;
 			glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
 			glBindTexture(GL_TEXTURE_2D, 0);
+			free_shrink_copy(p_copy);
 			return false;
 		}
 	}
 	// The decoder's encoded colour goes in as it is: sRGB writes are off here.
-	if (debug_hold != 1 || !kept) {
-		glBindFramebuffer(GL_FRAMEBUFFER, shrink_fbo);
+	if (debug_hold != 1 || !kept || !primary) {
+		glBindFramebuffer(GL_FRAMEBUFFER, p_copy.fbo);
 		const GLenum colour = GL_COLOR_ATTACHMENT0;
 		glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
-		glViewport(0, 0, video_width, video_height);
+		glViewport(0, 0, p_width, p_height);
 		glUseProgram(depth_sync_copy_program);
 		glUniformMatrix4fv(u_depth_sync_copy_matrix, 1, GL_FALSE, p_matrix);
 		glBindTexture(GL_TEXTURE_EXTERNAL_OES, p_oes_texture_id);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}
 
-	if (draw_fine(p_crop)) {
+	if (primary && draw_fine(p_crop)) {
 		glUseProgram(caller_program);
 		return true;
 	}
 
 	float x[3], y[3];
-	shrink_weights(video_width * p_crop[2], pending_shown[0], pending_shrink_window, x);
-	shrink_weights(video_height * p_crop[3], pending_shown[1], pending_shrink_window, y);
+	shrink_weights(p_width * p_crop[2], p_shown[0], pending_shrink_window, x);
+	shrink_weights(p_height * p_crop[3], p_shown[1], pending_shrink_window, y);
 	glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
-	glViewport(BEZEL_RESERVE, BEZEL_RESERVE, video_width, video_height);
+	const int stretch = 2 * (BEZEL_RESERVE - p_border);
+	glViewport(p_border, p_border, p_width + stretch, p_height + stretch);
 	glUseProgram(shrink_program);
 	glUniform4fv(u_shrink_crop, 1, p_crop);
 	glUniform3fv(u_shrink_weight_x, 1, x);
 	glUniform3fv(u_shrink_weight_y, 1, y);
-	glBindTexture(GL_TEXTURE_2D, shrink_texture);
+	glBindTexture(GL_TEXTURE_2D, p_copy.texture);
 	glEnable(GL_FRAMEBUFFER_SRGB_EXT);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glDisable(GL_FRAMEBUFFER_SRGB_EXT);
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glUseProgram(caller_program);
 	return true;
+}
+
+// Our EGL context must be current.
+void NightfallXrRenderer::free_shrink_copy(ShrinkCopy &p_copy) {
+	if (p_copy.texture) glDeleteTextures(1, &p_copy.texture);
+	if (p_copy.fbo) glDeleteFramebuffers(1, &p_copy.fbo);
+	p_copy = ShrinkCopy();
 }
 
 // Draws the copied frame at twice its size, holding only the detail the panel
@@ -3580,7 +3606,7 @@ bool NightfallXrRenderer::draw_fine(const float *p_crop) {
 	glBindFramebuffer(GL_FRAMEBUFFER, fine_fbo);
 	glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
 	glViewport(0, 0, video_width * 2, video_height);
-	glBindTexture(GL_TEXTURE_2D, shrink_texture);
+	glBindTexture(GL_TEXTURE_2D, primary_copy.texture);
 	fine_weights(video_width, pending_shown[0], debug_fine, weights);
 	glUniform2i(u_fine_axis, 1, 0);
 	glUniform1fv(u_fine_weights, 9, weights);

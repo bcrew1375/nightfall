@@ -100,7 +100,7 @@ def matrix(crop=(0, 0, 1, 1)):
     return (C.c_float * 16)(w, 0, 0, 0, 0, -h, 0, 0, 0, 0, 1, 0, x, y + h, 0, 1)
 
 
-def draw(program, size, srgb=False, **uniforms):
+def draw(program, size, srgb=False, keep=False, **uniforms):
     """The picture as rows from the top, each a list of (r, g, b, a)."""
     width, height = size
     target, fbo = texture(width, height, None, unit=7, srgb=srgb), C.c_uint()
@@ -133,6 +133,8 @@ def draw(program, size, srgb=False, **uniforms):
     if gl.glGetError():
         raise RuntimeError('GL error')
     gl.glDeleteFramebuffers(1, C.byref(fbo))
+    if keep:
+        return target
     gl.glDeleteTextures(1, C.byref(target))
     raw = bytes(data)
     rows = [[tuple(raw[(y * width + x) * 4:][:4]) for x in range(width)] for y in range(height)]
@@ -178,6 +180,12 @@ def shrunk_line_ripple(program, external, shown):
     rows = draw(program, (width, height), u_sourceSize=(float(width), float(height)),
                 u_shown=(width / ratio, height / ratio) if shown else (0., 0.))
     gl.glDeleteTextures(1, C.byref(source))
+    return line_ripple(rows, ratio)
+
+
+def line_ripple(rows, ratio):
+    """The unevenness of a dark line in `rows` sampled by the panel, in percent."""
+    width, height = len(rows[0]), len(rows)
     slope, ink = math.tan(math.radians(1)), []
     for column in range(20, int(width / ratio) - 20):
         x = column * ratio
@@ -231,6 +239,38 @@ def fast_path_error(slow, fast):
     return [gaps[len(gaps) // 2], gaps[int(len(gaps) * .99)]]
 
 
+def second_screen(copy, shrink):
+    """One monitor of a stacked frame, copied and averaged as draw_shrunk() does.
+
+    Thin lines on the lower monitor, red all over its neighbour. Returns the
+    line's unevenness once shrunk, without and with averaging, and the most of
+    the neighbour's red found anywhere."""
+    width, height, ratio = 480, 48, 43 / 25
+    pixels = b''.join(bytes(RED if y < height else (0, 0, 0, 255) if y == height + 24 else (0, 255, 255, 255)) * width
+                      for y in range(2 * height))
+    source = texture(width, 2 * height, pixels, external=True)
+    part = draw(copy, (width, height), srgb=False, keep=True, u_texmatrix=matrix((0, .5, 1, .5)))
+    gl.glDeleteTextures(1, C.byref(source))
+    # The renderer's copy is an sRGB texture holding the encoded colour as it is.
+    fbo, raw = C.c_uint(), (C.c_ubyte * (width * height * 4))()
+    gl.glGenFramebuffers(1, C.byref(fbo))
+    gl.glBindFramebuffer(FBO, fbo)
+    gl.glFramebufferTexture2D(FBO, 0x8CE0, TEX_2D, part, 0)
+    gl.glReadPixels(0, 0, width, height, RGBA, UBYTE, raw)
+    gl.glDeleteFramebuffers(1, C.byref(fbo))
+    gl.glDeleteTextures(1, C.byref(part))
+    copied = texture(width, height, bytes(raw), srgb=True)
+    lobe = lambda x: math.sin(math.pi * x) / (math.pi * x)
+    one, two = (lobe(n / ratio) * lobe(n / ratio / 3) for n in (1, 2))
+    total, ripple, leak = 1 + 2 * (one + two), [], 0
+    for weights in ((1., 0., 0.), (1 / total, one / total, two / total)):
+        rows = draw(shrink, (width, height), srgb=True, u_weightX=weights, u_weightY=weights)
+        leak = max(leak, max(p[0] for row in rows for p in row))
+        ripple.append(line_ripple([[p[1:] for p in row] for row in rows], ratio))
+    gl.glDeleteTextures(1, C.byref(copied))
+    return ripple, leak
+
+
 def split_frame(vertical, external):
     """A 64x64 frame, red in its left (or top) half and green in the other."""
     pixels = b''.join(bytes(RED if (y if vertical else x) < 32 else GREEN) for y in range(64) for x in range(64))
@@ -278,6 +318,13 @@ def run():
             metrics['fast_shrink_gap'] = gaps  # median and 99th percentile, of 255
             if gaps[0] > 2 or gaps[1] > 12:
                 failures.append(f'two-pass shrink differs from one-pass: {gaps}')
+        if external:
+            ripple, leak = second_screen(compile_program(shader_source('DELAY_COPY_FRAGMENT_SRC'), ''),
+                                         compile_program(shader_source('SHRINK_FRAGMENT_SRC'), ''))
+            metrics['second_screen_ripple_pct'] = ripple
+            if ripple[1] > 0.6 * ripple[0]:
+                failures.append(f'second screen shrunk line: {ripple}%')
+            check('second_screen_leak', leak)
         for eyes in (False, True):
             check(f'{kind}_border_{"eyes" if eyes else "crop"}', border_error(plain, external, eyes))
         for name, program in (('sdr', plain), ('hdr', hdr)):

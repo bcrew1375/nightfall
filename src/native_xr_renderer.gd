@@ -346,17 +346,21 @@ func _sync_geometry() -> void:
 		var shown := shown_size(main.primary_screen)
 		renderer.set_shown_size(shown)
 		renderer.set_shrink_window(shrink_window)
-		# A still desktop decodes nothing new: redraw when the size changes.
-		if shown != _drawn_shown:
-			_drawn_shown = shown
-			_force_redraw = true
+		_note_shown(main.primary_screen, shown)
 	if draws_secondary_screens():
 		_sync_secondary_screens()
 
 ## How crisp the averaging is: 1.6 is soft, 3 crisp.
 var shrink_window := 3.0
-var _drawn_shown := Vector2.ZERO
+var _drawn_shown := {}
 var _held_shown := {}
+
+## A still desktop decodes nothing new: redraw when a screen's shown size changes.
+func _note_shown(screen: VRScreen, shown: Vector2) -> void:
+	var id := screen.get_instance_id()
+	if _drawn_shown.get(id, Vector2.ZERO) == shown: return
+	_drawn_shown[id] = shown
+	_force_redraw = true
 
 ## Panel pixels per degree at the middle of the view: Quest 3, then every other Quest.
 const QUEST3_PIXELS_PER_DEGREE := 25.0
@@ -374,7 +378,7 @@ static func steady_size(held: Vector2, now: Vector2) -> Vector2:
 	return now if maxf(change.x, change.y) > 0.03 else held
 
 ## The panel pixels a screen spans, for averaging a desktop with more pixels than
-## that. Only a plain 2D SDR desktop on the primary screen uses it so far.
+## that. Only plain 2D SDR desktops use it so far.
 func shown_size(screen: VRScreen) -> Vector2:
 	if not main.settings.text_smoothing: return Vector2.ZERO
 	var now := panel_pixels(screen.mesh_size, (screen.global_position - main.xr_camera.global_position).length(),
@@ -398,6 +402,7 @@ func _sync_secondary_screens() -> void:
 		var entry := _layer_geometry(screen)
 		entry["pixels"] = part.pixels
 		entry["shown"] = shown_size(screen)
+		_note_shown(screen, entry.shown)
 		entry["crop"] = part.crop
 		var shown: Vector4 = screen.display_crop
 		entry["display_crop"] = PackedFloat32Array([shown.x, shown.y, shown.z, shown.w])

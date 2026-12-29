@@ -55,6 +55,7 @@ func _init():
 	assert(not manager.continuous_video_redraw())
 	video.free()
 	_test_screen_part()
+	await _test_smoothing()
 	var owner := FakeMain.new()
 	var transition := Transition.new()
 	owner.screen_sources = transition
@@ -72,6 +73,64 @@ func _init():
 	owner.free()
 	print("All native_xr_screens tests passed")
 	quit()
+
+class Renderer extends RefCounted:
+	var screens := []
+	func set_secondary_screens(list): screens = list
+
+class DesktopMain extends Node3D:
+	var settings := AppSettings.new()
+	var xr_camera := Node3D.new()
+	var device_is_quest3 := true
+	var is_streaming := true
+	var layout := ScreenLayout.single(Vector2i(2560, 2880))
+	var screens: Array = []
+	var primary_screen: VRScreen
+	func _log(_message): pass
+
+class Smoothing extends NativeXrRendererManager:
+	func _browser_output(_screen) -> bool: return false
+	func screen_part(_screen) -> Dictionary: return {"pixels": Vector2i(2560, 1440), "crop": PackedFloat32Array([0, 0.5, 1, 0.5])}
+	func _layer_geometry(_screen) -> Dictionary: return {}
+
+## Every streamed screen is told how large it is shown, not just the primary,
+## and a still desktop is drawn again when that changes on any of them.
+func _test_smoothing() -> void:
+	var main := DesktopMain.new()
+	root.add_child(main)
+	main.add_child(main.xr_camera)
+	for i in 3:
+		var screen := _screen(Rect2i(0, 1440, 2560, 1440))
+		screen.mesh_size = Vector2(4.2, 2.36)
+		var bar := MeshInstance3D.new()
+		bar.name = "ScreenGrabBar"
+		screen.add_child(bar)
+		bar.owner = screen
+		bar.unique_name_in_owner = true
+		main.add_child(screen)
+		screen.position = Vector3(0, 0, -6 - i)
+		main.screens.append(screen)
+	main.primary_screen = main.screens[0]
+	await process_frame # Positions are only known once in the tree.
+	var manager := Smoothing.new(main)
+	manager.renderer = Renderer.new()
+	manager._sync_secondary_screens()
+	var sent: Array = manager.renderer.screens
+	assert(sent.size() == 2)
+	for i in 2:
+		assert(sent[i].shown.is_equal_approx(NativeXrRendererManager.panel_pixels(Vector2(4.2, 2.36), 7.0 + i, 25.0)))
+		assert(sent[i].shown.x < sent[i].pixels.x, "This small it is shrunk, so it is averaged")
+	manager._force_redraw = false
+	manager._sync_secondary_screens()
+	assert(not manager._force_redraw, "Nothing changed: a still desktop isn't drawn again")
+	main.screens[2].position.z = -5.0
+	manager._sync_secondary_screens()
+	assert(manager._force_redraw, "Moved closer, it is averaged less")
+	manager._force_redraw = false
+	main.settings.text_smoothing = false
+	manager._sync_secondary_screens()
+	assert(manager._force_redraw and manager.renderer.screens.all(func(s): return s.shown == Vector2.ZERO), "Text Smoothing turns it off on all")
+	main.free()
 
 func _screen(rect: Rect2i) -> VRScreen:
 	var screen := VRScreen.new()
