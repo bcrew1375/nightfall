@@ -447,14 +447,25 @@ func goes_along(screen: VRScreen) -> bool:
 	if main.settings.secondary_screens_locked: return true
 	return screen.on_surface() if ScreenPlacementGrid.single_surface(shape()) else screen.grid_mode
 
-## The pose the group goes by when the screens are moved together: where the
-## primary is, without the turn the grip gave it. Others laid on its grid hang
-## on the primary as it is.
+## Whether `screen` hangs on the primary as it is: laid on its grid. The others,
+## loose, go by where the primary is without the turn the grip gave it.
+static func hangs_on_primary(owner: Node3D, screen: VRScreen) -> bool:
+	if screen == owner.primary_screen or not is_instance_valid(screen): return false
+	if screen.on_surface(): return true
+	return owner.settings.grid_mode_enabled and screen.grid_mode \
+			and not ScreenPlacementGrid.single_surface(owner.settings.placement_grid_shape)
+
+## The pose the primary is brought into view or centred by: as it is when others
+## hang on it, or else as arranged. Loose screens then need loose_delta().
 static func group_pose(owner: Node3D, primary: VRScreen) -> Transform3D:
 	for screen in owner.screens:
-		if screen != primary and is_instance_valid(screen) and screen.on_surface():
-			return primary.global_transform.orthonormalized()
+		if screen != primary and hangs_on_primary(owner, screen): return primary.global_transform.orthonormalized()
 	return primary.arranged_transform()
+
+## The move for the loose screens when `delta` moves group_pose(): one the grip
+## turned the grid by isn't undone on screens that never made it.
+static func loose_delta(owner: Node3D, primary: VRScreen, delta: Transform3D) -> Transform3D:
+	return delta * group_pose(owner, primary) * primary.arranged_transform().affine_inverse()
 
 func _free(screen: VRScreen) -> void:
 	if screen.on_surface(): _leave_surface(screen)

@@ -199,6 +199,72 @@ func _test_grid_goes_along() -> void:
 	owner.settings.secondary_screens_locked = false
 	owner.settings.grid_mode_enabled = false
 
+## With one screen on the grid and one loose, the grip turns the first two and
+## leaves the loose one, which the trigger then carries as if nothing was turned.
+func _test_loose_stays() -> void:
+	var primary: VRScreen = owner.screens[0]
+	var docked: VRScreen = owner.screens[1]
+	var loose: VRScreen = preload("res://src/vr_screen.tscn").instantiate()
+	loose.main = owner
+	loose.curvature = 0
+	owner.add_child(loose)
+	loose.create_corner_handles()
+	owner.screens.append(loose)
+	owner.settings.grid_mode_enabled = true
+	for shape in ScreenPlacementGrid.Shape.values():
+		owner.settings.placement_grid_shape = shape
+		var results := []
+		for turned in [false, true]:
+			for screen in owner.screens:
+				screen.own_turn = Quaternion.IDENTITY
+				owner.placement_grid._leave_surface(screen)
+			primary.global_transform = Transform3D(Basis(), Vector3(0, 0, -4))
+			docked.global_transform = Transform3D(Basis(Vector3.UP, -0.8), Vector3(4, 0, -4))
+			loose.global_transform = Transform3D(Basis(Vector3.UP, 1.2), Vector3(-5, 0, -1))
+			docked.grid_mode = true
+			loose.grid_mode = false
+			if shape > 0: owner.placement_grid.drag(docked, 0.016)
+			owner.placement_grid.radius()
+			for i in 2: await physics_frame
+			var start := primary.global_transform
+			var left := loose.global_transform
+			if turned:
+				_aim(primary.grab_bar.global_position)
+				var hand := owner.hand_raycast.global_transform
+				_frame(false, true)
+				for step in 10:
+					owner.hand_raycast.global_transform = hand * Transform3D(Basis(Vector3.UP, 0.1) * Basis(Vector3.BACK, 0.4), Vector3.ZERO)
+					for i in 30: hands._screen_grab.steady(owner.hand_raycast.global_transform, 0.1)
+					_frame(false, true)
+				_let_go()
+				assert(loose.global_transform.is_equal_approx(left), "The loose one stays")
+				assert(primary.own_turn.get_angle() > 0.3, "and the turn it didn't make is known")
+				# Only turned, for comparing: back where it was, with the grid.
+				var back := Transform3D(start.basis * Basis(primary.own_turn), start.origin) * primary.global_transform.affine_inverse()
+				for screen in [primary, docked]: screen.global_transform = back * screen.global_transform
+				for i in 2: await physics_frame
+			var together := primary.global_transform.affine_inverse() * docked.global_transform
+			var arranged := primary.arranged_transform()
+			_aim(primary.grab_bar.global_position)
+			_frame(true, false)
+			hands._screen_grab = ScreenGrab.new(primary.global_transform, primary.global_position,
+				Transform3D(Basis(), Vector3.ZERO), Vector3.ZERO, arranged.basis)
+			for step in 40:
+				owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, step * 0.01), Vector3.ZERO)
+				for i in 30: hands._screen_grab.steady(owner.hand_raycast.global_transform, 0.1)
+				_frame(true, false)
+			var now := primary.global_transform.affine_inverse() * docked.global_transform
+			assert(now.origin.distance_to(together.origin) < 0.01 and now.basis.is_equal_approx(together.basis), "Grid %d: one piece" % shape)
+			var moved := loose.global_transform * left.affine_inverse()
+			var expected := primary.arranged_transform() * arranged.affine_inverse()
+			assert(moved.origin.distance_to(expected.origin) < 0.02 and moved.basis.is_equal_approx(expected.basis), "Grid %d: carried by the arrangement" % shape)
+			results.append(moved.basis.get_rotation_quaternion().get_angle())
+			_let_go()
+		assert(results[0] > 0.2 and absf(results[0] - results[1]) < 0.1, "Grid %d: the grip's turn doesn't swing it: %s" % [shape, results])
+	owner.screens.erase(loose)
+	loose.free()
+	owner.settings.grid_mode_enabled = false
+
 func _run() -> void:
 	owner = Owner.new()
 	root.add_child(owner)
@@ -304,6 +370,7 @@ func _run() -> void:
 	held.room_held = false
 	await _test_carry()
 	await _test_grid_goes_along()
+	await _test_loose_stays()
 	owner.free()
 	print("All grip bar routing tests passed")
 	quit()

@@ -197,6 +197,7 @@ func _run():
 	assert(is_equal_approx(_wake_after_restore(8.0, 2.24, 0.0), 2.16))
 	_test_recentre()
 	_test_own_turns()
+	_test_loose_beside_grid()
 	_test_hold_menu()
 	print("All workspace_recover tests passed")
 	quit()
@@ -374,6 +375,63 @@ func _test_own_turns() -> void:
 				# The crooked one: levelled by the one, left as it was given by the other.
 				var wanted_basis: Basis = plain[1].basis * (askew if button == "recentre" else Basis())
 				assert(wanted_basis.is_equal_approx(turned[1].basis), button)
+
+## The grip turned the primary and the screen on its grid; a loose one stayed. The
+## first two are turned back as one piece, and the loose one goes where it goes
+## when nothing was turned.
+func _test_loose_beside_grid() -> void:
+	var eyes := Vector3(0, 1.2, 0)
+	for shape in ScreenPlacementGrid.Shape.values():
+		for button in ["straighten", "recentre", "bring back"]:
+			var results := []
+			for twist in [Basis(), Basis(Vector3.UP, 0.6) * Basis(Vector3.RIGHT, 0.1)]:
+				var main := FakeMain.new()
+				root.add_child(main)
+				main.xr_origin = Node3D.new()
+				main.add_child(main.xr_origin)
+				main.xr_camera = Camera3D.new()
+				main.add_child(main.xr_camera)
+				main.xr_camera.global_position = eyes
+				# All to one side, so that every button has something to do.
+				var side := 1.6 if button == "bring back" else 0.4
+				for yaw in [side, side - 0.6, side + 0.9]:
+					var screen := BareScreen.new()
+					screen.main = main
+					main.add_child(screen)
+					screen.mesh_size = Vector2(2.24, 1.26)
+					screen.global_transform = WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, yaw), eyes), 5.0)
+					screen.grid_mode = false
+					main.screens.append(screen)
+				var primary := main.screens[0]
+				var docked := main.screens[1]
+				var loose := main.screens[2]
+				main.primary_screen = primary
+				main.settings.grid_mode_enabled = true
+				main.settings.placement_grid_shape = shape
+				docked.grid_mode = true
+				docked.surface = shape
+				docked.placement_radius = 5.0 if shape != ScreenPlacementGrid.Shape.ORIGINAL else 0.0
+				assert(ScreenPlacementController.hangs_on_primary(main, docked) and not ScreenPlacementController.hangs_on_primary(main, loose))
+				var straight := primary.global_transform
+				primary.global_basis = straight.basis * twist
+				primary.note_own_turn(straight.basis)
+				docked.global_transform = primary.global_transform * straight.affine_inverse() * docked.global_transform
+				var together := primary.global_transform.affine_inverse() * docked.global_transform
+				var before := loose.global_transform
+				var stability := WorkspaceStability.new(main)
+				stability.chosen_distance = 5.0
+				match button:
+					"straighten":
+						for again in 2: stability.straighten(primary, main.xr_camera.global_transform, stability._reset_place(primary, eyes, Vector3.UP), 0.0)
+					"recentre": stability._recentre(Transform3D.IDENTITY, Transform3D.IDENTITY, Transform3D(Basis(), eyes))
+					"bring back": stability.bring_into_view("waking", "")
+				var now := primary.global_transform.affine_inverse() * docked.global_transform
+				assert(now.is_equal_approx(together), "%s, grid %d: still one piece" % [button, shape])
+				assert(loose.global_position.distance_to(before.origin) > 1.0, "It goes round with the rest")
+				results.append(loose.global_transform)
+				main.free()
+			assert(results[0].origin.distance_to(results[1].origin) < 0.01 and results[0].basis.is_equal_approx(results[1].basis),
+				"%s, grid %d: the loose screen isn't swung round: %s" % [button, shape, results])
 
 ## All that holding left ☰ does.
 func _test_hold_menu() -> void:

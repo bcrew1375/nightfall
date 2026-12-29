@@ -327,8 +327,10 @@ func _recentre(frame: Transform3D, change: Transform3D, head: Transform3D) -> vo
 		var distance := held_distance(primary, recentre_distance(screen.origin, frame * eyes, old_viewer))
 		if too_far(distance, _snapshot_distance): distance = _snapshot_distance
 		var target := gaze_pose(viewer, distance)
-		move_workspace(target * screen.affine_inverse(), "recentred", true,
-			level_frame(viewer.origin, target) * level_frame(old_viewer, screen).affine_inverse())
+		var delta := target * screen.affine_inverse()
+		move_workspace(delta, "recentred", true,
+			level_frame(viewer.origin, target) * level_frame(old_viewer, screen).affine_inverse(),
+			ScreenPlacementController.loose_delta(main, primary, delta))
 		# The primary faces the viewer, however the grip had turned it.
 		primary.global_basis = target.basis
 		primary.own_turn = Quaternion.IDENTITY
@@ -409,6 +411,9 @@ func bring_restored_into_view(usual := 0.0, chosen := 0.0) -> void:
 	# Not saved: the rest of the layout is still loading.
 	bring_into_view("layout restored", "The saved layout was out of view; turned it to face the viewer", false)
 
+static func _level_pose(pose: Transform3D) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, pose.basis.get_euler().y), pose.origin)
+
 func bring_into_view(reason: String, message: String, save := true, thorough := false) -> void:
 	if not main.is_xr_active or main._startup_reposition >= 0 or not is_instance_valid(main.xr_camera):
 		return
@@ -419,7 +424,9 @@ func bring_into_view(reason: String, message: String, save := true, thorough := 
 			_snapshot_distance if thorough else 0.0, thorough)
 	if delta == Transform3D.IDENTITY:
 		return
-	move_workspace(delta, reason, save)
+	# Only ever round and nearer: the primary's own tilt isn't the loose screens'.
+	var loose := _level_pose(delta * ScreenPlacementController.group_pose(main, primary)) * _level_pose(primary.arranged_transform()).affine_inverse()
+	move_workspace(delta, reason, save, loose, loose)
 	main._log("[PLACEMENT] " + message)
 	if thorough and main.get("composition_toast"):
 		main.composition_toast.show("Screens brought back", main.xr_camera, 1.5)
@@ -483,7 +490,9 @@ func reset_to_viewer() -> void:
 ## leaning sideways by `roll`. The group goes by where the primary is, not by
 ## how the grip turned it; a screen turned sideways by the grip is levelled.
 func straighten(primary: VRScreen, camera: Transform3D, place: Vector3, roll: float, up := Vector3.UP) -> void:
-	var group := ScreenPlacementController.group_pose(main, primary)
+	# The loose screens' group. Those on the grid hang on the primary as it is.
+	var group := primary.arranged_transform()
+	var hanging := reset_delta(primary.global_transform, camera, place.x, place.y, place.z, roll)
 	var pitch := place.z
 	if place.y != 0.0 or place.z != 0.0:
 		pitch += asin(clampf(primary.global_basis.z.normalized().dot(up), -1.0, 1.0)) - asin(clampf(group.basis.z.dot(up), -1.0, 1.0))
@@ -493,7 +502,7 @@ func straighten(primary: VRScreen, camera: Transform3D, place: Vector3, roll: fl
 		var level := up.cross(group.basis.z).normalized()
 		group_up = Basis(group.basis.z, level.signed_angle_to(group.basis.x, group.basis.z)) * up
 	for screen in main.screens:
-		if screen == primary or not is_instance_valid(screen) or screen.on_surface(): continue
+		if screen == primary or not is_instance_valid(screen) or ScreenPlacementController.hangs_on_primary(main, screen): continue
 		if main.settings.grid_mode_enabled and screen.grid_mode: continue
 		var back: Vector3 = screen.global_basis.z.normalized()
 		if absf(back.dot(group_up)) > 0.999: continue
@@ -501,7 +510,8 @@ func straighten(primary: VRScreen, camera: Transform3D, place: Vector3, roll: fl
 		var arranged: Basis = screen.arranged_transform().basis
 		screen.global_basis = Basis(right, back.cross(right), back)
 		screen.note_own_turn(arranged)
-	move_workspace(reset_delta(group, camera, place.x, place.y, pitch, roll), "workspace reset")
+	var loose := reset_delta(group, camera, place.x, place.y, pitch, roll)
+	move_workspace(hanging, "workspace reset", true, loose, loose)
 	var frame := level_viewer(camera).basis
 	primary.global_basis = frame * Basis(Vector3.RIGHT, place.z) * Basis(Vector3.BACK, roll)
 	primary.note_own_turn(frame * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, roll))
@@ -520,8 +530,9 @@ func log_primary(reason: String) -> void:
 ## Moves every screen, the menu, the keyboard and the remembered placements of
 ## absent monitors by `delta` (world space), keeping them where they are to each
 ## other.
-## The menu and keyboard move by `panels` instead when it is given.
-func move_workspace(delta: Transform3D, reason: String, save := true, panels: Variant = null) -> void:
+## The menu and keyboard move by `panels` instead when it is given, and the
+## screens that don't hang on the primary by `loose`.
+func move_workspace(delta: Transform3D, reason: String, save := true, panels: Variant = null, loose: Variant = null) -> void:
 	# Not main.screens.duplicate(): that array is typed, and refuses the panels.
 	var nodes: Array = []
 	nodes.append_array(main.screens)
@@ -536,7 +547,13 @@ func move_workspace(delta: Transform3D, reason: String, save := true, panels: Va
 		for other in nodes:
 			if other != node and is_instance_valid(other) and other.is_ancestor_of(node):
 				inherited = true
-		if not inherited: node.global_transform = (panels if panels != null and node not in main.screens else delta) * node.global_transform
+		if inherited: continue
+		var move: Variant = delta
+		if node not in main.screens:
+			if panels != null: move = panels
+		elif loose != null and node != primary and not ScreenPlacementController.hangs_on_primary(main, node):
+			move = loose
+		node.global_transform = move * node.global_transform
 	if still_placed: _placed_pose = primary.global_transform
 	# A late frame here shows the old picture once more from the new origin: a jump.
 	for screen in main.screens:
@@ -544,8 +561,10 @@ func move_workspace(delta: Transform3D, reason: String, save := true, panels: Va
 	if main.comp.in_use: main.comp.update_cylinder_params()
 	# Placements for temporarily absent monitors use the same scene frame.
 	if main.state_manager:
-		var local_delta: Transform3D = main.global_transform.affine_inverse() * delta * main.global_transform
 		for placement in main.state_manager.remembered_placements.values():
+			var on_grid: bool = int(placement.get("surface", 0)) != ScreenPlacementGrid.Shape.ORIGINAL and float(placement.get("placement_radius", 0.0)) > 0.0
+			var move: Transform3D = loose if loose != null and not on_grid else delta
+			var local_delta: Transform3D = main.global_transform.affine_inverse() * move * main.global_transform
 			var p: Array = placement.get("pos", [0, 0, 0])
 			var r: Array = placement.get("rot", [0, 0, 0])
 			var t := local_delta * Transform3D(Basis.from_euler(Vector3(r[0], r[1], r[2])), Vector3(p[0], p[1], p[2]))

@@ -1036,7 +1036,7 @@ func handle_pointer_interaction():
 			if is_now_clicking and not main.grabbed_node and main.grabbed_corner_idx < 0 and not mid_content_drag:
 				_grab_screen(parent, active_raycast)
 				if main.grabbed_node == main.primary_screen:
-					main.grab_start_primary_transform = ScreenPlacementController.group_pose(main, main.primary_screen)
+					main.grab_start_primary_transform = main.primary_screen.global_transform
 					for other in main.screens:
 						if other != main.primary_screen:
 							main.grab_group_start_transforms[other] = other.global_transform
@@ -1384,6 +1384,10 @@ func can_grip_bar(screen: VRScreen) -> bool:
 	return main.is_xr_active and screen != null and not screen.move_locked() and not main.was_clicking \
 		and not main.was_right_clicking and main.grabbed_node == null and main.grabbed_corner_idx < 0
 
+## The held screen as arranged, and the turn the grip had given it, when taken.
+var _grab_start_arranged := Transform3D.IDENTITY
+var _grab_start_own_turn := Quaternion.IDENTITY
+
 ## Takes hold of the screen `bar` belongs to, where the pointer meets the bar.
 func _grab_screen(bar: Node3D, active_raycast: RayCast3D) -> void:
 	main.grabbed_node = bar.get_parent()
@@ -1400,8 +1404,8 @@ func _grab_screen(bar: Node3D, active_raycast: RayCast3D) -> void:
 		main.grab_start_node_euler = main.grabbed_node.rotation
 	main.grab_group_start_transforms.clear()
 	var arranged: Transform3D = main.grabbed_node.arranged_transform()
-	if main.grabbed_node == main.primary_screen:
-		arranged = ScreenPlacementController.group_pose(main, main.primary_screen)
+	_grab_start_arranged = arranged
+	_grab_start_own_turn = main.grabbed_node.own_turn
 	_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
 		active_raycast.global_transform, main.xr_camera.global_position, arranged.basis)
 	_set_grab_bar_color(bar, _bar_base_color(main.grabbed_node), 0.3)
@@ -1452,8 +1456,10 @@ func handle_grab():
 				var with_it: Transform3D = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
 				for other in main.grab_group_start_transforms:
 					other.global_transform = with_it * main.grab_group_start_transforms[other]
-				# The whole arrangement is turned, not this screen within it.
-				main.grabbed_node.own_turn = Quaternion.IDENTITY
+				# With all of them along, the whole arrangement is turned, not this
+				# screen within it. Any left behind go by where it was.
+				if main.grab_group_start_transforms.size() == main.screens.size() - 1:
+					main.grabbed_node.own_turn = _grab_start_own_turn
 			main.comp.update_cylinder_params()
 			if not _is_still_holding():
 				if not secondary: main.placement_grid.primary_released()
@@ -1489,9 +1495,10 @@ func handle_grab():
 
 	if main.grabbed_node == main.primary_screen and not main.grab_group_start_transforms.is_empty():
 		var moved_to: Transform3D = Transform3D(_screen_grab.arranged, main.grabbed_node.global_position) if pointed else main.grabbed_node.global_transform
-		var group_delta = moved_to * main.grab_start_primary_transform.affine_inverse()
+		var loose: Transform3D = moved_to * _grab_start_arranged.affine_inverse()
+		var hanging: Transform3D = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
 		for other in main.grab_group_start_transforms:
-			other.global_transform = group_delta * main.grab_group_start_transforms[other]
+			other.global_transform = (hanging if ScreenPlacementController.hangs_on_primary(main, other) else loose) * main.grab_group_start_transforms[other]
 
 	if main.grabbed_node is VRScreen:
 		main.placement_grid.drag(main.grabbed_node, main.get_process_delta_time())
