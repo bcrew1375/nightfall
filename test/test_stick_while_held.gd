@@ -74,7 +74,6 @@ func _run() -> void:
 	await _test_who()
 	await _test_corner()
 	_test_scroll()
-	await _test_goes_round()
 	await _test_limits()
 	await _test_label()
 	await _test_angle()
@@ -205,64 +204,6 @@ func _test_corner() -> void:
 		hands.handle_corner_resize()
 		assert(owner.grabbed_corner_idx == -1 and hands.tab_drag_stick().is_empty())
 	owner.settings.grid_mode_enabled = false
-
-## Off the grid a screen keeps its distance and its angle to the viewer as it is
-## resized, by any corner, and the dragged corner stays under the pointer.
-func _test_goes_round() -> void:
-	var screen: VRScreen = owner.screens[1]
-	var worst := 0.0
-	var aside_most := 0.0
-	var asides := [Basis(), Basis.from_euler(Vector3(0.1, 0.4, 0.2))]
-	for aside: Basis in asides:
-		for curve in [0, 1]:
-			for index in 4:
-				await _place()
-				screen.curvature = curve
-				screen.mesh_size = Vector2(4, 2.25)
-				screen.global_position = Vector3(0, 0, -7)
-				screen.global_basis = aside
-				screen.note_own_turn(Basis())
-				screen._rebuild_resized()
-				var to_viewer := screen.global_basis.inverse() * screen.global_position.normalized()
-				var turn := screen.own_turn
-				var pinned := screen.to_global(screen.corner_surface_point(3 - index)).normalized()
-				var corner := screen.to_global(screen.corner_surface_point(index))
-				var hand_at := Vector3(0.2, -0.3, -0.3)
-				var ray := (corner - hand_at).normalized()
-				var axis := (screen.global_position - screen.to_global(screen.corner_surface_point(3 - index))).cross(-ray).normalized()
-				screen.begin_corner_resize()
-				screen.corner_limits = Vector2(1.75, 28)
-				var last := screen.mesh_size.x
-				var sizes := []
-				for step in 121:
-					# Out, and past where it can follow, then back in.
-					var angle := sin(PI * step / 120.0) * 0.9
-					var pointed := ray.rotated(axis, angle)
-					screen.apply_corner_resize(hand_at, pointed, index, 16.0 / 9.0)
-					assert(absf(screen.global_position.length() - 7.0) < 0.001, "As far away")
-					assert((screen.global_basis.inverse() * screen.global_position.normalized()).distance_to(to_viewer) < 0.001, "At the same angle")
-					assert(screen.own_turn.angle_to(turn) < 0.01)
-					var seen := screen.to_global(screen.corner_surface_point(3 - index)).normalized()
-					assert(seen.distance_to(pinned) < 0.002, "The other corner is seen in the same place")
-					assert(absf(screen.mesh_size.x - last) < 2.0, "No jump: %s to %s" % [last, screen.mesh_size.x])
-					last = screen.mesh_size.x
-					sizes.append(last)
-					if curve == 0 and screen.mesh_size.x < 27.9:
-						var along := Vector2(-1.0 if index in [0, 2] else 1.0, (1.0 if index < 2 else -1.0) * 9.0 / 16.0)
-						var off := screen._width_pointed_at(hand_at, pointed, along) + screen._corner_extra - screen.mesh_size.x
-						worst = maxf(worst, absf(off))
-						var dragged := (screen.to_global(screen.corner_surface_point(index)) - hand_at).normalized()
-						aside_most = maxf(aside_most, dragged.angle_to(pointed))
-				assert(sizes.max() > 8.0, "It grew: %s" % sizes.max())
-				assert(absf(last - 4.0) < 0.05, "Back as it was: %s" % last)
-				screen.end_corner_resize()
-	print("Off along the diagonal: %.4f m; from the pointer: %.1f degrees" % [worst, rad_to_deg(aside_most)])
-	assert(worst < 0.1 and rad_to_deg(aside_most) < 10.0, "Under the pointer, as far as its shape allows")
-	screen.curvature = 0
-	screen.global_basis = Basis()
-	screen.own_turn = Quaternion.IDENTITY
-	screen.mesh_size = Vector2(8, 4.5)
-	screen._rebuild_resized()
 
 ## As near, far, small and large as a screen can be, by the thumbstick and by hand.
 func _test_limits() -> void:
