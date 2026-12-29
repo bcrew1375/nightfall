@@ -683,12 +683,18 @@ static const char *SHRINK_FRAGMENT_SRC =
 		"in vec2 v_plain;\n"
 		"uniform sampler2D u_texture;\n"
 		"uniform vec4 u_screenCrop;\n"
+		"uniform vec2 u_border;\n"
+		"uniform vec2 u_ramp;\n"
 		// Middle, 1 away, 2 away.
 		"uniform vec3 u_weightX;\n"
 		"uniform vec3 u_weightY;\n"
 		"out vec4 fragColor;\n"
 		"void main() {\n"
-		"    vec2 tc = u_screenCrop.xy + v_plain * u_screenCrop.zw;\n"
+		// Drawn over the bezel too, the picture fades into it across about a panel pixel.
+		// A hard edge would turn jagged as the head moves.
+		"    vec2 at = v_plain * (1.0 + 2.0 * u_border) - u_border;\n"
+		"    vec2 cover = u_ramp.x > 0.0 ? clamp(min(at, 1.0 - at) * u_ramp + 0.5, 0.0, 1.0) : vec2(1.0);\n"
+		"    vec2 tc = u_screenCrop.xy + clamp(at, 0.0, 1.0) * u_screenCrop.zw;\n"
 		"    vec3 light = texture(u_texture, tc).rgb * (u_weightX.x + u_weightY.x - 1.0)\n"
 		"            + u_weightX.y * (textureOffset(u_texture, tc, ivec2(-1, 0)).rgb + textureOffset(u_texture, tc, ivec2(1, 0)).rgb)\n"
 		"            + u_weightY.y * (textureOffset(u_texture, tc, ivec2(0, -1)).rgb + textureOffset(u_texture, tc, ivec2(0, 1)).rgb);\n"
@@ -697,7 +703,35 @@ static const char *SHRINK_FRAGMENT_SRC =
 		"    vec3 plain = light / (1.0 - 2.0 * (u_weightX.z + u_weightY.z));\n"
 		"    light += outer;\n"
 		"    light = mix(plain, light, mix(vec3(1.0), vec3(0.75), greaterThan(light, plain)));\n"
-		"    fragColor = vec4(light, 1.0);\n"
+		"    fragColor = vec4(light * cover.x * cover.y, 1.0);\n"
+		"}\n";
+
+// One axis of the averaging for a screen shrunk past SHRINK_FRAGMENT_SRC's 1.9:1.
+// Thirteen stream pixels in seven reads: each outer one sits between two pixels.
+static const char *WIDE_FRAGMENT_SRC =
+		"#version 300 es\n"
+		"precision highp float;\n"
+		"in vec2 v_plain;\n"
+		"uniform sampler2D u_texture;\n"
+		"uniform vec4 u_screenCrop;\n"
+		"uniform vec2 u_border;\n"
+		"uniform vec2 u_ramp;\n"
+		"uniform vec2 u_step;\n"
+		"uniform vec4 u_offsets;\n"
+		"uniform vec4 u_weights;\n"
+		"out vec4 fragColor;\n"
+		"void main() {\n"
+		// Drawn over the bezel too, the picture fades into it across about a panel pixel.
+		// A hard edge would turn jagged as the head moves.
+		"    vec2 at = v_plain * (1.0 + 2.0 * u_border) - u_border;\n"
+		"    vec2 cover = u_ramp.x > 0.0 ? clamp(min(at, 1.0 - at) * u_ramp + 0.5, 0.0, 1.0) : vec2(1.0);\n"
+		"    vec2 tc = u_screenCrop.xy + clamp(at, 0.0, 1.0) * u_screenCrop.zw;\n"
+		"    vec3 light = u_weights.x * texture(u_texture, tc).rgb;\n"
+		"    for (int i = 1; i < 4; i++) {\n"
+		"        vec2 away = u_offsets[i] * u_step;\n"
+		"        light += u_weights[i] * (texture(u_texture, tc - away).rgb + texture(u_texture, tc + away).rgb);\n"
+		"    }\n"
+		"    fragColor = vec4(light * cover.x * cover.y, 1.0);\n"
 		"}\n";
 
 // One axis of the double-size picture. Each stream pixel becomes two output
@@ -735,9 +769,12 @@ static void fine_weights(float p_texels, float p_shown, float p_cut, float *r_we
 	for (int i = 0; i < 9; i++) r_weights[i] /= total;
 }
 
+// Past this, SHRINK_FRAGMENT_SRC's middle weight would turn negative.
+static const float SHRINK_LIMIT = 1.9f;
+
 // The weights sampleSource() works out, for one axis.
 static void shrink_weights(float p_texels, float p_shown, float p_window, float *r_weights) {
-	const float ratio = std::fmin(std::fmax(p_texels / p_shown, 1.0f), 1.9f);
+	const float ratio = std::fmin(std::fmax(p_texels / p_shown, 1.0f), SHRINK_LIMIT);
 	auto lobe = [](float x) { return std::sin(x * (float)M_PI) / (x * (float)M_PI); };
 	const float near = lobe(1.0f / ratio) * lobe(1.0f / (ratio * p_window));
 	const float far = lobe(2.0f / ratio) * lobe(2.0f / (ratio * p_window));
@@ -745,6 +782,28 @@ static void shrink_weights(float p_texels, float p_shown, float p_window, float 
 	r_weights[0] = 1.0f / total;
 	r_weights[1] = near / total;
 	r_weights[2] = far / total;
+}
+
+// WIDE_FRAGMENT_SRC's reads for one axis. Averaging a tenth more than the
+// shrinking asks for costs a little sharpness and removes a third of the waves.
+// A window over 2.5 makes thin dark strokes heavier for little gain.
+static void wide_weights(float p_texels, float p_shown, float p_window, float *r_offsets, float *r_weights) {
+	const float ratio = 1.1f * std::fmin(std::fmax(p_texels / p_shown, 1.0f), 3.5f);
+	const float window = std::fmin(p_window, 2.5f);
+	auto lobe = [](float x) { return std::sin(x * (float)M_PI) / (x * (float)M_PI); };
+	auto weight = [&](int n) { return n < ratio * window ? lobe(n / ratio) * lobe(n / (ratio * window)) : 0.0f; };
+	float total = 1.0f;
+	r_offsets[0] = 0.0f;
+	r_weights[0] = 1.0f;
+	for (int i = 1; i < 4; i++) {
+		const float near = weight(2 * i - 1), far = weight(2 * i);
+		r_weights[i] = near + far;
+		// Where the two pull opposite ways, the stronger one's place is close enough.
+		const float share = near * far > 0.0f ? far / (near + far) : (std::fabs(far) > std::fabs(near) ? 1.0f : 0.0f);
+		r_offsets[i] = 2 * i - 1 + share;
+		total += 2.0f * r_weights[i];
+	}
+	for (int i = 0; i < 4; i++) r_weights[i] /= total;
 }
 
 static const char *OFFSET_FRAGMENT_SRC =
@@ -1329,6 +1388,17 @@ bool NightfallXrRenderer::init_gl() {
 
 	// Optional: without it, sampleSource() does the same more slowly.
 	shrink_program = link_program(SHRINK_FRAGMENT_SRC);
+	wide_program = link_program(WIDE_FRAGMENT_SRC);
+	if (wide_program != 0) {
+		glUseProgram(wide_program);
+		glUniform1i(glGetUniformLocation(wide_program, "u_texture"), 0);
+		u_wide_crop = glGetUniformLocation(wide_program, "u_screenCrop");
+		u_wide_border = glGetUniformLocation(wide_program, "u_border");
+		u_wide_ramp = glGetUniformLocation(wide_program, "u_ramp");
+		u_wide_step = glGetUniformLocation(wide_program, "u_step");
+		u_wide_offsets = glGetUniformLocation(wide_program, "u_offsets");
+		u_wide_weights = glGetUniformLocation(wide_program, "u_weights");
+	}
 #ifdef NIGHTFALL_DEBUG
 	fine_program = link_program(FINE_FRAGMENT_SRC);
 	if (fine_program != 0) {
@@ -1342,6 +1412,8 @@ bool NightfallXrRenderer::init_gl() {
 		glUseProgram(shrink_program);
 		glUniform1i(glGetUniformLocation(shrink_program, "u_texture"), 0);
 		u_shrink_crop = glGetUniformLocation(shrink_program, "u_screenCrop");
+		u_shrink_border = glGetUniformLocation(shrink_program, "u_border");
+		u_shrink_ramp = glGetUniformLocation(shrink_program, "u_ramp");
 		u_shrink_weight_x = glGetUniformLocation(shrink_program, "u_weightX");
 		u_shrink_weight_y = glGetUniformLocation(shrink_program, "u_weightY");
 	}
@@ -1600,6 +1672,7 @@ void NightfallXrRenderer::stop_stream() {
 			if (crop_sample_texture) glDeleteTextures(1, &crop_sample_texture);
 			free_shrink_copy(primary_copy);
 			if (shrink_program) glDeleteProgram(shrink_program);
+			if (wide_program) glDeleteProgram(wide_program);
 			if (fine_texture) glDeleteTextures(1, &fine_texture);
 			if (fine_fbo) glDeleteFramebuffers(1, &fine_fbo);
 			if (fine_program) glDeleteProgram(fine_program);
@@ -1666,8 +1739,8 @@ void NightfallXrRenderer::stop_stream() {
 		crop_sample_pbos[0] = crop_sample_pbos[1] = 0;
 		crop_sample_fbo = crop_sample_texture = 0;
 		primary_copy = ShrinkCopy();
-		shrink_program = 0;
-		shrink_failed = false;
+		shrink_program = wide_program = 0;
+		shrink_failed = wide_failed = false;
 		fine_texture = fine_fbo = fine_program = 0;
 		fine_failed = false;
 		drawn_scale = 1;
@@ -3550,14 +3623,17 @@ bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_
 		glUseProgram(caller_program);
 		return true;
 	}
+	if (draw_wide(p_crop, p_shown, p_width, p_height, p_border, p_copy)) {
+		glUseProgram(caller_program);
+		return true;
+	}
 
 	float x[3], y[3];
 	shrink_weights(p_width * p_crop[2], p_shown[0], pending_shrink_window, x);
 	shrink_weights(p_height * p_crop[3], p_shown[1], pending_shrink_window, y);
 	glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
-	const int stretch = 2 * (BEZEL_RESERVE - p_border);
-	glViewport(p_border, p_border, p_width + stretch, p_height + stretch);
 	glUseProgram(shrink_program);
+	place_shrunk(u_shrink_border, u_shrink_ramp, p_shown, p_width, p_height, p_border);
 	glUniform4fv(u_shrink_crop, 1, p_crop);
 	glUniform3fv(u_shrink_weight_x, 1, x);
 	glUniform3fv(u_shrink_weight_y, 1, y);
@@ -3574,7 +3650,81 @@ bool NightfallXrRenderer::draw_shrunk(uint32_t p_oes_texture_id, const float *p_
 void NightfallXrRenderer::free_shrink_copy(ShrinkCopy &p_copy) {
 	if (p_copy.texture) glDeleteTextures(1, &p_copy.texture);
 	if (p_copy.fbo) glDeleteFramebuffers(1, &p_copy.fbo);
+	if (p_copy.wide_texture) glDeleteTextures(1, &p_copy.wide_texture);
+	if (p_copy.wide_fbo) glDeleteFramebuffers(1, &p_copy.wide_fbo);
 	p_copy = ShrinkCopy();
+}
+
+// Where in the target an averaged screen goes: over the black bezel as well, to
+// fade into it, or without a bezel where the caller wants it, with hard edges.
+void NightfallXrRenderer::place_shrunk(GLint p_border_uniform, GLint p_ramp_uniform, const float *p_shown,
+		int p_width, int p_height, int p_border) {
+	const bool fade = pending_bezel_enabled;
+	const int border = fade ? 0 : p_border;
+	const int stretch = 2 * (BEZEL_RESERVE - border);
+	glViewport(border, border, p_width + stretch, p_height + stretch);
+	glUniform2f(p_border_uniform, fade ? (float)BEZEL_RESERVE / p_width : 0.0f, fade ? (float)BEZEL_RESERVE / p_height : 0.0f);
+	// Under two of the target's pixels can't hold an even ramp.
+	glUniform2f(p_ramp_uniform, fade ? std::fmin(p_shown[0], p_width / 2.0f) : 0.0f, fade ? std::fmin(p_shown[1], p_height / 2.0f) : 0.0f);
+}
+
+// Averages p_copy down and then across, for a screen shrunk past SHRINK_LIMIT.
+// False, with nothing drawn, when it isn't or this path can't be used.
+bool NightfallXrRenderer::draw_wide(const float *p_crop, const float *p_shown, int p_width, int p_height, int p_border, ShrinkCopy &p_copy) {
+	if (!pending_wide_averaging || wide_failed || wide_program == 0 ||
+			std::fmax(p_width * p_crop[2] / p_shown[0], p_height * p_crop[3] / p_shown[1]) <= SHRINK_LIMIT) {
+		return false;
+	}
+	if (p_copy.wide_texture == 0) {
+		glGenTextures(1, &p_copy.wide_texture);
+		glBindTexture(GL_TEXTURE_2D, p_copy.wide_texture);
+		glTexStorage2D(GL_TEXTURE_2D, 1, GL_SRGB8_ALPHA8, p_width, p_height);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glGenFramebuffers(1, &p_copy.wide_fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, p_copy.wide_fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p_copy.wide_texture, 0);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+			XR_LOGE("Wide averaging unavailable; using the narrow one");
+			wide_failed = true;
+			return false;
+		}
+		XR_LOG("Averaging widely: %dx%d shown at %.0fx%.0f", p_width, p_height, p_shown[0], p_shown[1]);
+	}
+	const float whole[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+	const GLenum colour = GL_COLOR_ATTACHMENT0;
+	float offsets[4], weights[4];
+	glUseProgram(wide_program);
+	glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, p_copy.wide_fbo);
+	glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
+	glViewport(0, 0, p_width, p_height);
+	wide_weights(p_height * p_crop[3], p_shown[1], pending_shrink_window, offsets, weights);
+	glUniform4fv(u_wide_crop, 1, whole);
+	glUniform2f(u_wide_border, 0.0f, 0.0f);
+	glUniform2f(u_wide_ramp, 0.0f, 0.0f);
+	glUniform2f(u_wide_step, 0.0f, 1.0f / p_height);
+	glUniform4fv(u_wide_offsets, 1, offsets);
+	glUniform4fv(u_wide_weights, 1, weights);
+	glBindTexture(GL_TEXTURE_2D, p_copy.texture);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, warp_fbo);
+	place_shrunk(u_wide_border, u_wide_ramp, p_shown, p_width, p_height, p_border);
+	wide_weights(p_width * p_crop[2], p_shown[0], pending_shrink_window, offsets, weights);
+	glUniform4fv(u_wide_crop, 1, p_crop);
+	glUniform2f(u_wide_step, 1.0f / p_width, 0.0f);
+	glUniform4fv(u_wide_offsets, 1, offsets);
+	glUniform4fv(u_wide_weights, 1, weights);
+	glBindTexture(GL_TEXTURE_2D, p_copy.wide_texture);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	return true;
 }
 
 // Draws the copied frame at twice its size, holding only the detail the panel
@@ -3680,6 +3830,10 @@ Dictionary NightfallXrRenderer::sample_debug_spaces() {
 	return result;
 }
 #endif
+
+void NightfallXrRenderer::set_wide_averaging(bool p_enabled) {
+	pending_wide_averaging = p_enabled;
+}
 
 void NightfallXrRenderer::set_shrink_window(float p_window) {
 	pending_shrink_window = std::fmin(std::fmax(p_window, 1.0f), 4.0f);

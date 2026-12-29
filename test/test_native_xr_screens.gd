@@ -76,13 +76,17 @@ func _init():
 
 class Renderer extends RefCounted:
 	var screens := []
+	var wide := true
 	func set_secondary_screens(list): screens = list
+	func set_shrink_window(_window): pass
+	func set_wide_averaging(on): wide = on
 
 class DesktopMain extends Node3D:
 	var settings := AppSettings.new()
 	var xr_camera := Node3D.new()
 	var device_is_quest3 := true
 	var is_streaming := true
+	var display_refresh_rate := 120.0
 	var layout := ScreenLayout.single(Vector2i(2560, 2880))
 	var screens: Array = []
 	var primary_screen: VRScreen
@@ -126,6 +130,14 @@ func _test_smoothing() -> void:
 	main.screens[2].position.z = -5.0
 	manager._sync_secondary_screens()
 	assert(manager._force_redraw, "Moved closer, it is averaged less")
+	# Fast displays leave no time for the wide averaging.
+	for case in [[72.0, true], [120.0, true], [144.0, false], [207.0, false], [90.0, true]]:
+		var was: bool = manager.renderer.wide
+		manager._force_redraw = false
+		main.display_refresh_rate = case[0]
+		manager._sync_averaging()
+		assert(manager.renderer.wide == case[1], "Wide averaging at %d Hz" % case[0])
+		assert(manager._force_redraw == (was != case[1]), "Only a change is drawn again")
 	manager._force_redraw = false
 	main.settings.text_smoothing = false
 	manager._sync_secondary_screens()

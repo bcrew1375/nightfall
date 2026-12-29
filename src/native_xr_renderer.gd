@@ -345,10 +345,26 @@ func _sync_geometry() -> void:
 	if renderer.has_method("set_shown_size"):
 		var shown := shown_size(main.primary_screen)
 		renderer.set_shown_size(shown)
-		renderer.set_shrink_window(shrink_window)
+		_sync_averaging()
 		_note_shown(main.primary_screen, shown)
 	if draws_secondary_screens():
 		_sync_secondary_screens()
+
+## Above this many Hz a frame has no time to spare for the wide averaging, which
+## costs about 0.8 ms with two 1440p screens; the narrow one takes over.
+const WIDE_AVERAGING_MAX_HZ := 120.0
+var _wide_averaging := true
+
+static func averages_widely(refresh_hz: float) -> bool:
+	return refresh_hz < WIDE_AVERAGING_MAX_HZ + 1.0
+
+func _sync_averaging() -> void:
+	renderer.set_shrink_window(shrink_window)
+	var wide := averages_widely(main.display_refresh_rate)
+	renderer.set_wide_averaging(wide)
+	if wide != _wide_averaging:
+		_wide_averaging = wide
+		_force_redraw = true
 
 ## How crisp the averaging is: 1.6 is soft, 3 crisp.
 var shrink_window := 3.0

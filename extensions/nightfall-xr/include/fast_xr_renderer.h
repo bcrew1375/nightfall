@@ -120,6 +120,7 @@ public:
 	void set_shown_size(const Vector2 &p_panel_pixels);
 	// How crisp the averaging is: 1.6 is soft, 3 crisp.
 	void set_shrink_window(float p_window);
+	void set_wide_averaging(bool p_enabled);
 	Array consume_reference_space_changes();
 	static void track_reference_space_event(const void *p_event);
 	static void clear_reference_space_changes();
@@ -567,18 +568,26 @@ private:
 	int pending_crt_mode = 0;
 	float pending_shown[2] = { 0.0f, 0.0f };
 	float pending_shrink_window = 3.0f;
+	bool pending_wide_averaging = true;
 	int debug_hold = 0;
 	int debug_layer_flags = -1;
 #ifdef __ANDROID__
 	// A screen's part of the decoded frame, copied for draw_shrunk() to average.
 	struct ShrinkCopy {
 		GLuint texture = 0, fbo = 0;
+		GLuint wide_texture = 0, wide_fbo = 0; // Averaged down, not yet across.
 		int width = 0, height = 0;
 	};
 	GLuint shrink_program = 0;
 	ShrinkCopy primary_copy;
 	GLint u_shrink_crop = -1, u_shrink_weight_x = -1, u_shrink_weight_y = -1;
 	bool shrink_failed = false;
+	GLuint wide_program = 0;
+	GLint u_shrink_border = -1, u_shrink_ramp = -1, u_wide_border = -1, u_wide_ramp = -1;
+	void place_shrunk(GLint p_border_uniform, GLint p_ramp_uniform, const float *p_shown, int p_width, int p_height, int p_border);
+	GLint u_wide_crop = -1, u_wide_step = -1, u_wide_offsets = -1, u_wide_weights = -1;
+	bool wide_failed = false;
+	bool draw_wide(const float *p_crop, const float *p_shown, int p_width, int p_height, int p_border, ShrinkCopy &p_copy);
 	GLuint fine_program = 0, fine_texture = 0, fine_fbo = 0;
 	GLint u_fine_axis = -1, u_fine_weights = -1;
 	bool fine_failed = false, fine_room = false;

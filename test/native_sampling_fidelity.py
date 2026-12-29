@@ -271,6 +271,96 @@ def second_screen(copy, shrink):
     return ripple, leak
 
 
+def wide_weights(ratio, window=2.5):
+    """wide_weights() in the renderer."""
+    ratio *= 1.1
+    lobe = lambda x: math.sin(math.pi * x) / (math.pi * x)
+    weight = lambda n: lobe(n / ratio) * lobe(n / ratio / window) if n < ratio * window else 0.
+    offsets, weights = [0.], [1.]
+    for near, far in ((1, 2), (3, 4), (5, 6)):
+        a, b = weight(near), weight(far)
+        offsets.append(near + (b / (a + b) if a * b > 0 else float(abs(b) > abs(a))))
+        weights.append(a + b)
+    total = 1 + 2 * sum(weights[1:])
+    return tuple(offsets), tuple(w / total for w in weights)
+
+
+def wide_picture(program, width, height, pixels, ratio):
+    """`pixels` averaged down and then across, as draw_wide() does. Top row first."""
+    offsets, weights = wide_weights(ratio)
+    reads = dict(u_offsets=offsets, u_weights=weights)
+    source = texture(width, height, pixels, srgb=True)
+    down = draw(program, (width, height), srgb=True, keep=True, u_step=(0., 1 / height), **reads)
+    gl.glDeleteTextures(1, C.byref(source))
+    gl.glActiveTexture(0x84C0)
+    gl.glBindTexture(TEX_2D, down)
+    rows = draw(program, (width, height), srgb=True, u_step=(1 / width, 0.), **reads)[::-1]
+    gl.glDeleteTextures(1, C.byref(down))
+    return rows
+
+
+def wide_averaging(narrow, wide, ratio=2.6):
+    """A screen shrunk past the narrow filter's 1.9:1.
+
+    The unevenness of a thin line with the narrow and the wide filter, for a line
+    across and a line down; the light left in thin dark strokes; and how far a
+    flat colour moves."""
+    long, short, light = 480, 48, lambda v: (v / 255) ** 2.2
+    ink = lambda n: bytes((0, 0, 0, 255) if n == 24 else (255,) * 4)
+    across = b''.join(ink(y) * long for y in range(short))
+    down = b''.join(ink(x) for x in range(short)) * long
+    lobe = lambda x: math.sin(math.pi * x) / (math.pi * x)
+    one, two = (lobe(n / 1.9) * lobe(n / 5.7) for n in (1, 2))
+    total = 1 + 2 * (one + two)
+    plus = (1 / total, one / total, two / total)
+    source = texture(long, short, across, srgb=True)
+    before = line_ripple(draw(narrow, (long, short), srgb=True, u_weightX=plus, u_weightY=plus), ratio)
+    gl.glDeleteTextures(1, C.byref(source))
+    rows = wide_picture(wide, long, short, across, ratio)
+    turned = wide_picture(wide, short, long, down, ratio)
+    ripple = [before, line_ripple(rows, ratio), line_ripple(list(zip(*turned)), ratio)]
+    left = sum(1 - light(row[long // 2][0]) for row in rows)
+    flat = wide_picture(wide, 32, 32, bytes((200, 90, 30, 255)) * 1024, ratio)
+    return ripple, round(100 * left), differs(flat, (200, 90, 30))
+
+
+def bezel_edge(narrow, wide, ratio):
+    """How a grey picture meets the black bezel, drawn over both.
+
+    The jaggedness of its left and top edges in thousandths of a panel pixel,
+    drawn hard and faded; how bright the bezel's outer rim is; and how far the
+    picture inside the fade moved. Jaggedness is how much the place where the
+    panel shows the edge wanders as the head moves it."""
+    width, height, rim, grey = 160, 96, 8, 85
+    light = lambda v: ((v / 255 + .055) / 1.055) ** 2.4 if v > 10 else v / 255 / 12.92
+
+    def wander(line):
+        line, places = [light(v) / light(grey) for v in line], []
+        for step in range(50):
+            seen = 0
+            for pixel in range(int(60 / ratio)):
+                x = (pixel + step / 50) * ratio
+                i = int(x)
+                seen += line[i] * (1 - x + i) + line[i + 1] * (x - i)
+            places.append(seen - step / 50)
+        mean = sum(places) / len(places)
+        return round(1000 * math.sqrt(sum((p - mean) ** 2 for p in places) / len(places)))
+
+    size = (width + 2 * rim, height + 2 * rim)
+    placed = dict(u_border=(rim / width, rim / height), u_ramp=(width / max(ratio, 2), height / max(ratio, 2)))
+    source = texture(width, height, bytes((grey, grey, grey, 255)) * (width * height), srgb=True)
+    offsets, weights = wide_weights(ratio)
+    reads = dict(u_offsets=offsets, u_weights=weights, u_step=(1 / width, 0.)) if wide else \
+        dict(u_weightX=(1., 0., 0.), u_weightY=(1., 0., 0.))
+    rows = [[p[0] for p in row] for row in draw(wide or narrow, size, srgb=True, **reads, **placed)]
+    gl.glDeleteTextures(1, C.byref(source))
+    hard = wander([0] * rim + [grey] * (width + rim))
+    left, top = wander(rows[size[1] // 2]), wander([row[size[0] // 2] for row in rows])
+    outside = max(max(rows[0]), max(rows[-1]), max(row[0] for row in rows), max(row[-1] for row in rows))
+    inside = max(abs(v - grey) for row in rows[rim + 4:-rim - 4] for v in row[rim + 4:-rim - 4])
+    return [hard, left, top], outside, inside
+
+
 def split_frame(vertical, external):
     """A 64x64 frame, red in its left (or top) half and green in the other."""
     pixels = b''.join(bytes(RED if (y if vertical else x) < 32 else GREEN) for y in range(64) for x in range(64))
@@ -319,6 +409,22 @@ def run():
             if gaps[0] > 2 or gaps[1] > 12:
                 failures.append(f'two-pass shrink differs from one-pass: {gaps}')
         if external:
+            for name, ratio in (('SHRINK', 1.5), ('WIDE', 2.4)):
+                shader = compile_program(shader_source(f'{name}_FRAGMENT_SRC'), '')
+                edge, outside, inside = bezel_edge(shader, shader if name == 'WIDE' else None, ratio)
+                metrics[f'bezel_edge_wander_{name.lower()}'] = edge
+                if max(edge[1:]) > 0.5 * edge[0]:
+                    failures.append(f'{name} edge against the bezel: {edge}')
+                check(f'bezel_rim_{name.lower()}', outside, 0)
+                check(f'bezel_inside_{name.lower()}', inside)
+            ripple, light, flat = wide_averaging(compile_program(shader_source('SHRINK_FRAGMENT_SRC'), ''),
+                                                 compile_program(shader_source('WIDE_FRAGMENT_SRC'), ''))
+            metrics['wide_ripple_pct'], metrics['wide_stroke_light_pct'] = ripple, light
+            if max(ripple[1:]) > 0.6 * ripple[0]:
+                failures.append(f'wide averaging, thin line: {ripple}%')
+            if abs(light - 100) > 12:
+                failures.append(f'wide averaging changed the strokes: {light}%')
+            check('wide_flat_colour', flat)
             ripple, leak = second_screen(compile_program(shader_source('DELAY_COPY_FRAGMENT_SRC'), ''),
                                          compile_program(shader_source('SHRINK_FRAGMENT_SRC'), ''))
             metrics['second_screen_ripple_pct'] = ripple
