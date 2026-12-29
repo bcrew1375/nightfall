@@ -3413,6 +3413,7 @@ func _reposition_screen_and_ui(use_cam_yaw: bool = true):
 	var main_screen: VRScreen = primary_screen if primary_screen else screen_mesh
 	main_screen.global_position = cam_pos + cam_fwd * (workspace_stability.reset_target() if workspace_stability else WorkspaceStability.RESET_DISTANCE)
 	main_screen.rotation = Vector3.ZERO
+	main_screen.own_turn = Quaternion.IDENTITY
 	if use_cam_yaw:
 		main_screen.rotation.y = atan2(-cam_fwd.x, -cam_fwd.z)
 	main_screen.apply_curvature()

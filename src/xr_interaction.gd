@@ -482,7 +482,7 @@ func handle_pointer_interaction():
 	if chord_enabled and not _double_click_chord_active and raw_clicking and is_gripping \
 	and _trigger_press_msec >= 0 and _grip_press_msec >= 0 \
 	and absi(_trigger_press_msec - _grip_press_msec) <= DOUBLE_CLICK_CHORD_MSEC \
-	and not main.was_clicking and not main.was_right_clicking:
+	and not main.was_clicking and not main.was_right_clicking and main.grabbed_node == null:
 		if _send_double_click_chord(active_raycast):
 			_double_click_chord_active = true
 			_click_pending_release = false
@@ -557,6 +557,18 @@ func handle_pointer_interaction():
 	var on_primary_shortcut = shortcut_target.role == &"screen_shortcut" and shortcut_target.screen == main.primary_screen
 	var tab_menu = main.screen_sources.menu_for_screen(shortcut_target.screen) if shortcut_target.role == &"screen_tab" else null
 	var on_primary_tab = tab_menu != null
+	if grip_pressed_edge:
+		# On a grab bar the grip takes hold of the screen. Neither that press nor
+		# one during a drag is a right-click, wherever the pointer goes next.
+		_grip_claimed = main.grabbed_node != null or main.grabbed_corner_idx >= 0 or shortcut_target.role == &"grab_bar"
+		if shortcut_target.role == &"grab_bar" and can_grip_bar(shortcut_target.screen) and not raw_clicking and not pad_blocking and not tp_blocking:
+			_grab_screen(shortcut_target.node, active_raycast)
+			_screen_grab.free = true
+			if main.grabbed_node == main.primary_screen:
+				main.grab_start_primary_transform = main.primary_screen.global_transform
+				for other in main.screens:
+					if main.placement_grid.goes_along(other):
+						main.grab_group_start_transforms[other] = other.global_transform
 	# A drag started on the grab bar/corner owns this press until release.
 	# The ray can pass over a shortcut as the screen moves underneath it, and
 	# was_clicking may be cleared by another target branch during that motion.
@@ -623,7 +635,7 @@ func handle_pointer_interaction():
 			_click_pending_release = true
 
 	if main.is_xr_active:
-		var right_click_ready = is_gripping and not _double_click_chord_active
+		var right_click_ready = is_gripping and not _grip_claimed and not _double_click_chord_active
 		if chord_enabled:
 			# Give a newly pressed grip 80 ms to become a chord. Also avoid
 			# starting a right-click while trigger is held outside the window;
@@ -656,7 +668,7 @@ func handle_pointer_interaction():
 			if not _browser_right_click: main.stream_backend.send_mouse_button_event(8, 3)
 			_browser_right_click = false
 			main.was_right_clicking = false
-		elif chord_enabled and grip_released_edge and not chord_completed_this_frame \
+		elif chord_enabled and grip_released_edge and not _grip_claimed and not chord_completed_this_frame \
 		and not _double_click_chord_active \
 		and not raw_clicking and now_msec - _grip_press_msec <= DOUBLE_CLICK_CHORD_MSEC \
 		and main.right_click_cooldown <= 0.0:
@@ -1022,27 +1034,12 @@ func handle_pointer_interaction():
 
 		elif t.role == &"grab_bar":
 			if is_now_clicking and not main.grabbed_node and main.grabbed_corner_idx < 0 and not mid_content_drag:
-				main.grabbed_node = parent.get_parent()
-				main.grabbed_bar = parent
-				var grab_point = active_raycast.get_collision_point()
-				main.grab_distance = (grab_point - active_raycast.global_position).length()
-				main.grab_offset = main.grabbed_node.global_position - grab_point
-				main.grab_start_hand_pos = active_raycast.global_position
-				main.grab_start_node_pos = main.grabbed_node.global_position
-				main.grab_forward = -active_raycast.global_transform.basis.z
-				if main.is_xr_active:
-					main.grab_start_hand_basis = active_raycast.global_transform.basis
-					main.grab_start_node_basis = main.grabbed_node.global_transform.basis
-					main.grab_start_node_euler = main.grabbed_node.rotation
-				main.grab_group_start_transforms.clear()
-				_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
-					active_raycast.global_transform, main.xr_camera.global_position)
+				_grab_screen(parent, active_raycast)
 				if main.grabbed_node == main.primary_screen and main.placement_grid.carries_all():
-					main.grab_start_primary_transform = main.primary_screen.global_transform
+					main.grab_start_primary_transform = ScreenPlacementController.group_pose(main, main.primary_screen)
 					for other in main.screens:
 						if other != main.primary_screen:
 							main.grab_group_start_transforms[other] = other.global_transform
-				_set_grab_bar_color(parent, _bar_base_color(parent.get_parent()), 0.3)
 				main.was_clicking = true
 			return
 
@@ -1376,6 +1373,41 @@ func _point_in_ui_rect(p: Vector2, btn: Button) -> bool:
 
 ## The screen being dragged by its bar (see ScreenGrab).
 var _screen_grab: ScreenGrab
+## The grip press now held isn't a right-click.
+var _grip_claimed := false
+
+## Whether the grip can take hold of this screen by its bar. In a 3D room that
+## holds it, it can't be moved. Lock Screens hides the others' bars, and the
+## primary only moves with them then: with the grip, only in Grid Mode.
+func can_grip_bar(screen: VRScreen) -> bool:
+	if main.settings.secondary_screens_locked and main.screens.size() > 1 and not main.settings.grid_mode_enabled: return false
+	return main.is_xr_active and screen != null and not screen.move_locked() and not main.was_clicking \
+		and not main.was_right_clicking and main.grabbed_node == null and main.grabbed_corner_idx < 0
+
+## Takes hold of the screen `bar` belongs to, where the pointer meets the bar.
+func _grab_screen(bar: Node3D, active_raycast: RayCast3D) -> void:
+	main.grabbed_node = bar.get_parent()
+	main.grabbed_bar = bar
+	var grab_point = active_raycast.get_collision_point()
+	main.grab_distance = (grab_point - active_raycast.global_position).length()
+	main.grab_offset = main.grabbed_node.global_position - grab_point
+	main.grab_start_hand_pos = active_raycast.global_position
+	main.grab_start_node_pos = main.grabbed_node.global_position
+	main.grab_forward = -active_raycast.global_transform.basis.z
+	if main.is_xr_active:
+		main.grab_start_hand_basis = active_raycast.global_transform.basis
+		main.grab_start_node_basis = main.grabbed_node.global_transform.basis
+		main.grab_start_node_euler = main.grabbed_node.rotation
+	main.grab_group_start_transforms.clear()
+	var arranged: Transform3D = main.grabbed_node.arranged_transform()
+	if main.grabbed_node == main.primary_screen:
+		arranged = ScreenPlacementController.group_pose(main, main.primary_screen)
+	_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
+		active_raycast.global_transform, main.xr_camera.global_position, arranged.basis)
+	_set_grab_bar_color(bar, _bar_base_color(main.grabbed_node), 0.3)
+
+func _is_still_holding() -> bool:
+	return _is_now_gripping() if main.grabbed_node is VRScreen and _screen_grab != null and _screen_grab.free else _is_now_clicking()
 
 func handle_grab():
 	if not main.grabbed_node:
@@ -1396,20 +1428,42 @@ func handle_grab():
 		var had_started := _screen_grab.started
 		if not _screen_grab.start(active_raycast.global_transform):
 			# Only a click so far: nothing moves, and nothing leaves the grid.
-			if not _is_now_clicking(): _end_grab()
+			if not _is_still_holding():
+				if _screen_grab.free and _is_now_clicking(): _pointer_rearm_required = true
+				_end_grab()
 			return
-		if not had_started and main.grabbed_node == main.primary_screen and not main.grabbed_node.room_held \
+		if not had_started and _screen_grab.free:
+			main.placement_grid.take_off_grid(main.grabbed_node)
+		elif not had_started and main.grabbed_node == main.primary_screen and not main.grabbed_node.room_held \
 				and not main.placement_grid.carries_all():
 			main.placement_grid.free_others()
-		_screen_grab.faces_viewer = secondary and on_surface_grid
-		_screen_grab.tilts = main.is_xr_active
+		elif not had_started and secondary:
+			main.grabbed_node.grid_mode = main.settings.grid_mode_enabled # Back on it after the grip.
+		_screen_grab.on_grid = secondary and on_surface_grid and not _screen_grab.free
 		held_hand = _screen_grab.steady(active_raycast.global_transform, main.get_process_delta_time())
-		var pose := _screen_grab.pose(held_hand, cam_pos, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
+		# On a surface the grid decides how far away it is.
+		var furthest := ReachLimit.MAX_NEIGHBOUR_DISTANCE if _screen_grab.on_grid else ReachLimit.MAX_SCREEN_DISTANCE
+		var pose := _screen_grab.pose(held_hand, cam_pos, ReachLimit.MIN_SCREEN_DISTANCE, furthest)
 		if main.grabbed_node.room_held and main.environment_manager:
 			_turn_room(pose.origin)
 			return
 		main.grabbed_node.global_position = pose.origin
 		main.grabbed_node.rotation = pose.basis.get_euler()
+		main.grabbed_node.note_own_turn(_screen_grab.arranged)
+		if _screen_grab.free:
+			if not secondary and not main.grab_group_start_transforms.is_empty():
+				var with_it: Transform3D = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
+				for other in main.grab_group_start_transforms:
+					other.global_transform = with_it * main.grab_group_start_transforms[other]
+				# The whole arrangement is turned, not this screen within it.
+				main.grabbed_node.own_turn = Quaternion.IDENTITY
+			main.comp.update_cylinder_params()
+			if not _is_still_holding():
+				if not secondary: main.placement_grid.primary_released()
+				_end_grab()
+				# The trigger pressed meanwhile isn't a click now.
+				if _is_now_clicking(): _pointer_rearm_required = true
+			return
 	else:
 		var reachable := ReachLimit.clamp_position(target, cam_pos, ReachLimit.limit_for(main.grabbed_node))
 		if not reachable.is_equal_approx(target):
@@ -1421,7 +1475,7 @@ func handle_grab():
 	if main.grabbed_node is VRScreen:
 		main.comp.update_cylinder_params()
 
-	# The menu and keyboard tilt with the hand; ScreenGrab does it for screens.
+	# The menu and keyboard tilt with the hand; ScreenGrab turns screens to the viewer.
 	if main.is_xr_active and main.grab_start_hand_basis != Basis() and not pointed:
 		var hand_fwd = -active_raycast.global_transform.basis.z
 		var hand_pitch = atan2(-hand_fwd.y, Vector2(hand_fwd.x, hand_fwd.z).length())
@@ -1437,7 +1491,8 @@ func handle_grab():
 
 
 	if main.grabbed_node == main.primary_screen and not main.grab_group_start_transforms.is_empty():
-		var group_delta = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
+		var moved_to: Transform3D = Transform3D(_screen_grab.arranged, main.grabbed_node.global_position) if pointed else main.grabbed_node.global_transform
+		var group_delta = moved_to * main.grab_start_primary_transform.affine_inverse()
 		for other in main.grab_group_start_transforms:
 			other.global_transform = group_delta * main.grab_group_start_transforms[other]
 
@@ -1526,6 +1581,7 @@ func _apply_live_grid_snap(s: VRScreen):
 	if cand.x < 0:
 		return
 	main.grab_snap_candidate = cand
+	s.own_turn = Quaternion.IDENTITY
 	s.global_transform = main.grid_cell_transform(cand.x, cand.y, primary.grid_pos.x, primary.grid_pos.y)
 
 func handle_corner_resize():

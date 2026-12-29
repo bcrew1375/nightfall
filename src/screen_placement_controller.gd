@@ -154,6 +154,7 @@ func _place(screen: VRScreen, centre: Vector3, current: int, r: float, frame := 
 	_set_surface(screen, current, r, state)
 	screen.surface_inset = screen.panel_inset_now()
 	screen.global_transform = pose * Transform3D(Basis.IDENTITY, Vector3(0, 0, screen.surface_inset))
+	screen.own_turn = Quaternion.IDENTITY
 
 ## Where a new screen of this size, put at `world` (a grid_cell_transform()),
 ## would appear once laid on the grid: its pose, and the composition layer
@@ -442,6 +443,35 @@ func free_others() -> void:
 		if screen == main.primary_screen: continue
 		_free(screen)
 		screen.apply_curvature()
+
+## The user took hold of `screen` with the grip: it leaves the grid until it is
+## dragged with the trigger again. The primary never does: the grid is laid out
+## from it, and goes along with it (see goes_along()).
+func take_off_grid(screen: VRScreen) -> void:
+	finish()
+	if screen == main.primary_screen: return
+	if not main.settings.grid_mode_enabled and not screen.on_surface():
+		screen.grid_mode = false
+	else:
+		_free(screen)
+		screen.apply_curvature()
+
+## Whether the grip takes `screen` along with the primary: with Grid Mode on, the
+## screens on the grid move and turn as one piece. Locked ones can't be moved
+## themselves, so they aren't left behind either.
+func goes_along(screen: VRScreen) -> bool:
+	if screen == main.primary_screen or not main.settings.grid_mode_enabled: return false
+	if main.settings.secondary_screens_locked: return true
+	return screen.on_surface() if ScreenPlacementGrid.single_surface(shape()) else screen.grid_mode
+
+## The pose the group goes by when the screens are moved together: where the
+## primary is, without the turn the grip gave it. Others laid on its grid hang
+## on the primary as it is.
+static func group_pose(owner: Node3D, primary: VRScreen) -> Transform3D:
+	for screen in owner.screens:
+		if screen != primary and is_instance_valid(screen) and screen.on_surface():
+			return primary.global_transform.orthonormalized()
+	return primary.arranged_transform()
 
 func _free(screen: VRScreen) -> void:
 	if screen.on_surface(): _leave_surface(screen)

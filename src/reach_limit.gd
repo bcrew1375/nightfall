@@ -7,6 +7,8 @@ extends RefCounted
 
 const MAX_DISTANCE := 5.0
 const MAX_SCREEN_DISTANCE := 10.0
+## A screen beside a wide one 10 m away has its own middle further off than that.
+const MAX_NEIGHBOUR_DISTANCE := 20.0
 const MIN_SCREEN_DISTANCE := 1.0
 const RAY_LENGTH := 40.0
 

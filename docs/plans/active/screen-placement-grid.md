@@ -379,21 +379,55 @@ Feedback: screens felt weighed down when dragged, and the primary couldn't be
 moved without the others.
 
 - **Pointer:** `ScreenGrab` keeps the grabbed point of a screen under the
-  pointer. Moving the hand towards or away pushes or pulls it. The menu and
+  pointer. Off the grid, the screen keeps its distance from the viewer, as over
+  a sphere around them. Moving the hand towards or away pushes or pulls it,
+  measured along where it points now: measured along where it first pointed, an
+  arm swung sideways brought a screen from 9 m to 6.3 m. The menu and
   keyboard still move with the hand's position.
-- **Tilt:** the primary, and every screen in the Original layout or with Grid
-  Mode off, still tilts with the hand. A sideways lean survives the drag.
+- **Facing:** off the grid, a screen squarely faces the viewer wherever it is,
+  so lying down, one dragged overhead tilts to match. This replaces the hand
+  tilt (two thirds of the hand's pitch), which left a tall screen askew overhead
+  with one edge much nearer. One that was turned aside comes round as it is
+  moved. A sideways lean, given by the grip or left ☰, survives the drag. (For a
+  while another screen came to line up with the primary instead. Wherever it was
+  made to line up, it looked askew or rocked somewhere else, so now its angle is
+  the user's to set.)
+- **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
+  hand, twist included, and it stays at the angle it is left. It moves
+  alone, whatever Move Together says, and leaves the grid until it is dragged
+  with the trigger. With Grid Mode on, the primary takes the screens on the grid
+  along instead, turning with it as one piece; ones off the grid stay where they
+  are. That press is no right-click.
+  In a 3D room that holds the screen, the grip does nothing on the bar. Nor does
+  it with Lock Screens on and Grid Mode off: locked screens only move along with
+  the primary, so taking that away alone would leave them behind.
+- **Own turn:** `VRScreen.own_turn` is what the grip turned a screen by, on top of
+  the angle it is arranged at. Dragging the group, left ☰ and Meta go by
+  the arranged angle of the primary, or one twisted by hand would swing the
+  others round. Left ☰ takes the sideways twist out of every screen and keeps
+  their up/down angles. Meta turns the primary to face the user and leaves the
+  others the angles they were given. It is saved with the placement.
+- **Overhead:** a screen's middle stops 5 degrees short of the zenith. Carried
+  over the top it was upside down, and righting it there looked like a flip.
+  Pointing on past the zenith takes it round gradually. Lying down, holding Meta
+  while looking up makes that direction straight ahead, clear of the limit.
+- **Push and pull:** only a hand moving mostly along where it points counts.
+  Sweeping an arm has a little of it, and near the 10 m limit only the inward
+  part counted, so three simulated sweeps brought a screen from 10 m to 8.9 m.
 - **Steadiness:** the hand is smoothed (One Euro), as its tremor is magnified by
-  the distance, and the level position within 3 degrees of upright is reached
-  gradually instead of in a step.
+  the distance.
 - **Move Together** (+ Add menu): on, the primary carries the arrangement as
   before. Off, it moves alone and the others leave the grid, where they are,
   until each is dragged again. Lock Screen always carries them. A click on the
   bar without moving changes nothing.
-- **Reach:** screens can be up to 10 m away.
+- **Reach:** a screen can be dragged or set up to 10 m away. One slid along the
+  grid can be up to 20 m away: beside a 14 m screen at 10 m, its middle is about
+  15 m off.
 
-Still open: whether the snap speeds (0.25 and 0.45 m/s) suit pointer dragging.
-At 9 m, 0.25 m/s is a hand turn of about 1.6 degrees a second.
+The snap speeds (0.25 and 0.45 m/s) are unchanged. On a Quest 3 on 2026-12-28 the
+user had to move slowly to snap, but it didn't feel unnatural. If that changes,
+make them depend on distance: at 9 m, 0.25 m/s is a hand turn of about 1.6
+degrees a second.
 
 Dragging was confirmed smooth on a Quest 3 on 2026-12-28, with Grid Mode off.
 The app still drops to 91-120 fps while a screen is dragged, from a steady 120.

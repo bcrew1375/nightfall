@@ -247,6 +247,7 @@ Default Quest shortcuts (right primary controller):
 | Right thumbstick left/right (in a 3D room) | Turn the room around you |
 | Hold left menu button | Bring the screens round to face you and straighten them |
 | Grab bar / corner handles | Move / resize the screen |
+| Grip on a grab bar | Move and turn that screen freely |
 
 The [controls guide](docs/guides/controls.md) covers gamepad layouts, alternate
 mappings, clipboard sharing, browser input, the keyboard and PCVR controls.

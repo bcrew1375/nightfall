@@ -322,13 +322,17 @@ func _recentre(frame: Transform3D, change: Transform3D, head: Transform3D) -> vo
 		var eyes := Vector3(0, head.origin.y, 0)
 		var viewer := frame * Transform3D(Basis(Vector3.RIGHT, asin(clampf(-head.basis.z.normalized().y, -1.0, 1.0))), eyes)
 		# The screens' coordinates are still those of the old origin.
-		var screen := primary.global_transform.orthonormalized()
+		var screen := ScreenPlacementController.group_pose(main, primary)
 		var old_viewer := frame * (change * eyes)
 		var distance := held_distance(primary, recentre_distance(screen.origin, frame * eyes, old_viewer))
 		if too_far(distance, _snapshot_distance): distance = _snapshot_distance
 		var target := gaze_pose(viewer, distance)
 		move_workspace(target * screen.affine_inverse(), "recentred", true,
 			level_frame(viewer.origin, target) * level_frame(old_viewer, screen).affine_inverse())
+		# The primary faces the viewer, however the grip had turned it.
+		primary.global_basis = target.basis
+		primary.own_turn = Quaternion.IDENTITY
+		if main.comp.in_use: main.comp.update_cylinder_params()
 		_note_placed(primary, distance)
 	if main.workspace_follow: main.workspace_follow.rebase()
 	log_primary("Recentred on the viewer")
@@ -377,7 +381,7 @@ func _take_snapshot() -> void:
 	var camera: Transform3D = main.xr_camera.global_transform
 	# Only a primary in view and facing the viewer. Not judged on distance: a
 	# screen pushed further away on purpose is the new usual.
-	if restore_delta(primary.global_transform, camera, 0.0, true) != Transform3D.IDENTITY:
+	if restore_delta(ScreenPlacementController.group_pose(main, primary), camera, 0.0, true) != Transform3D.IDENTITY:
 		return
 	var flat := primary.global_position - camera.origin
 	flat.y = 0.0
@@ -411,7 +415,7 @@ func bring_into_view(reason: String, message: String, save := true, thorough := 
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
 	if primary == null:
 		return
-	var delta := restore_delta(primary.global_transform, main.xr_camera.global_transform,
+	var delta := restore_delta(ScreenPlacementController.group_pose(main, primary), main.xr_camera.global_transform,
 			_snapshot_distance if thorough else 0.0, thorough)
 	if delta == Transform3D.IDENTITY:
 		return
@@ -454,7 +458,7 @@ func reset_to_viewer() -> void:
 	var camera: Transform3D = main.xr_camera.global_transform
 	var up: Vector3 = ((main.xr_origin.global_basis * XRServer.get_reference_frame().basis).orthonormalized() * _up).normalized()
 	var place := _reset_place(primary, camera.origin, up)
-	move_workspace(reset_delta(primary.global_transform, camera, place.x, place.y, place.z, head_roll(camera, up)), "workspace reset")
+	straighten(primary, camera, place, head_roll(camera, up), up)
 	if main.state_manager:
 		for screen in main.screens:
 			main.state_manager.keep_in_reach(screen)
@@ -474,6 +478,34 @@ func reset_to_viewer() -> void:
 	main._sync_composition_panels()
 	main._log("[PLACEMENT] Workspace reset in front of the viewer")
 	main.composition_toast.show("Screens reset", main.xr_camera, 1.5)
+
+## Brings the screens round so the primary is at `place` (_reset_place()), all
+## leaning sideways by `roll`. The group goes by where the primary is, not by
+## how the grip turned it; a screen turned sideways by the grip is levelled.
+func straighten(primary: VRScreen, camera: Transform3D, place: Vector3, roll: float, up := Vector3.UP) -> void:
+	var group := ScreenPlacementController.group_pose(main, primary)
+	var pitch := place.z
+	if place.y != 0.0 or place.z != 0.0:
+		pitch += asin(clampf(primary.global_basis.z.normalized().dot(up), -1.0, 1.0)) - asin(clampf(group.basis.z.dot(up), -1.0, 1.0))
+	# What is up for the group: it leans as a whole.
+	var group_up := up
+	if absf(group.basis.z.dot(up)) < 0.999:
+		var level := up.cross(group.basis.z).normalized()
+		group_up = Basis(group.basis.z, level.signed_angle_to(group.basis.x, group.basis.z)) * up
+	for screen in main.screens:
+		if screen == primary or not is_instance_valid(screen) or screen.on_surface(): continue
+		if main.settings.grid_mode_enabled and screen.grid_mode: continue
+		var back: Vector3 = screen.global_basis.z.normalized()
+		if absf(back.dot(group_up)) > 0.999: continue
+		var right := group_up.cross(back).normalized()
+		var arranged: Basis = screen.arranged_transform().basis
+		screen.global_basis = Basis(right, back.cross(right), back)
+		screen.note_own_turn(arranged)
+	move_workspace(reset_delta(group, camera, place.x, place.y, pitch, roll), "workspace reset")
+	var frame := level_viewer(camera).basis
+	primary.global_basis = frame * Basis(Vector3.RIGHT, place.z) * Basis(Vector3.BACK, roll)
+	primary.note_own_turn(frame * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, roll))
+	if main.comp.in_use: main.comp.update_cylinder_params()
 
 ## Where the primary screen is from the viewer, for logs: on waking, so a
 ## screen that moved while the headset slept shows up (#121).

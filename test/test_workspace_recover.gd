@@ -19,6 +19,20 @@ class FakeState:
 	var remembered_placements := {}
 	func save_state() -> void: saves += 1
 
+class FakeToast:
+	var shown := ""
+	func show(text: String, _camera, _seconds: float) -> void: shown = text
+
+class FakePlacedState extends StateManager:
+	var saves := 0
+	func save_state() -> void: saves += 1
+
+class FakeKeyboard extends Node3D:
+	var resets := 0
+	func reset_position() -> void: resets += 1
+	func _place_default() -> void: resets += 1
+	func _save_offset() -> void: resets += 1
+
 class FakeMain extends Node3D:
 	var is_xr_active := true
 	var _startup_reposition := -1.0
@@ -34,10 +48,14 @@ class FakeMain extends Node3D:
 	var placement_grid = null
 	var _ui_has_saved_offset := false
 	var grabbed_node = null
+	var settings := AppSettings.new()
 	var xr_interaction = null
 	var comp := FakeComp.new()
 	func _log(_text: String) -> void: pass
 	func _sync_composition_panels() -> void: pass
+	var composition_toast := FakeToast.new()
+	var placed_ui := 0
+	func _set_ui_position() -> void: placed_ui += 1
 
 ## Starts with the welcome screen 2.16 m away, loads a layout whose screen is
 ## `saved` metres away, then runs the check made after waking. Returns where
@@ -178,6 +196,8 @@ func _run():
 	assert(is_equal_approx(_wake_after_restore(8.0, 2.24, 2.0), 2.0))
 	assert(is_equal_approx(_wake_after_restore(8.0, 2.24, 0.0), 2.16))
 	_test_recentre()
+	_test_own_turns()
+	_test_hold_menu()
 	print("All workspace_recover tests passed")
 	quit()
 
@@ -282,6 +302,121 @@ func _test_recentre() -> void:
 	assert(_shifted(_flat(0, 0, -0.087, 0), _flat(0, 0, 1.2, 0), screen * _flat(0, 2, 0, 0)).is_equal_approx(_flat(0, 0, 0.087, 0) * screen * _flat(0, 2, 0, 0)))
 	# So does centring itself while waking.
 	assert(_recentre_from(_flat(40, 0.2, 1.2, 0.1), screen, true).is_equal_approx(_flat(40, 0.2, 0, 0.1).affine_inverse() * screen))
+
+## A screen the grip twisted doesn't swing the others round when the group is
+## straightened or recentred.
+func _test_own_turns() -> void:
+	var eyes := Vector3(0, 1.2, 0)
+	var facing := func(yaw: float, pitch: float) -> Transform3D:
+		return WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch), eyes), 5.0)
+	var primary_at: Transform3D = facing.call(0.3, 0.2)
+	var others := [facing.call(-0.6, 0.2), facing.call(0.3, -0.4)]
+	var twist := Basis(Vector3.UP, 0.3) * Basis(Vector3.RIGHT, 0.2) * Basis(Vector3.BACK, 0.7)
+	var askew := Basis(Vector3.BACK, 0.5)
+	for up in [Vector3.UP, Basis(Vector3.RIGHT, -0.5) * Vector3.UP]:
+		for head_lean in [0.0, 0.4]:
+			var results := {}
+			for button in ["straighten", "recentre"]:
+				for twisted in [false, true]:
+					var main := FakeMain.new()
+					root.add_child(main)
+					main.xr_origin = Node3D.new()
+					main.add_child(main.xr_origin)
+					main.xr_camera = Camera3D.new()
+					main.add_child(main.xr_camera)
+					var tip := Basis(Quaternion(Vector3.UP, up))
+					var head := Transform3D(tip * Basis(Vector3.BACK, head_lean), eyes)
+					main.xr_camera.global_transform = head
+					for pose in [primary_at] + others:
+						var screen := BareScreen.new()
+						screen.main = main
+						main.add_child(screen)
+						# As arranged about the way that is really up.
+						screen.global_transform = Transform3D(tip * pose.basis, eyes + tip * (pose.origin - eyes))
+						main.screens.append(screen)
+					var primary := main.screens[0]
+					main.primary_screen = primary
+					if twisted:
+						for i in [0, 1]:
+							var straight := main.screens[i].global_basis
+							main.screens[i].global_basis = straight * (twist if i == 0 else askew)
+							main.screens[i].note_own_turn(straight)
+						assert(primary.arranged_transform().basis.is_equal_approx(tip * primary_at.basis))
+					main.settings.grid_mode_enabled = false
+					var stability := WorkspaceStability.new(main)
+					stability.chosen_distance = 5.0
+					if button == "recentre":
+						stability._recentre(Transform3D.IDENTITY, Transform3D.IDENTITY, Transform3D(Basis(), eyes))
+					else:
+						for again in 2: # A second press changes nothing more.
+							var place := stability._reset_place(primary, eyes, up)
+							stability.straighten(primary, head, place, WorkspaceStability.head_roll(head, up), up)
+							stability.move_workspace(WorkspaceStability.level_viewer(head, up) * WorkspaceStability.level_viewer(head).affine_inverse(), "level")
+							for screen in main.screens:
+								var lean := screen.global_basis.x.dot(up)
+								if head_lean == 0.0: assert(absf(lean) < 0.001, "Level: %s" % [[lean, screen.get_index(), twisted, again, up]])
+							var got := main.screens.map(func(s): return s.global_transform)
+							if again == 0: results["first"] = got
+							for i in 3: assert(got[i].is_equal_approx(results["first"][i]), "Pressing it again changes nothing")
+						var own_pitch := asin(primary.global_basis.z.normalized().dot(up))
+						var wanted := asin((primary_at.basis * (twist if twisted else Basis())).z.y)
+						assert(absf(own_pitch - wanted) < 0.001, "The primary keeps its up/down angle")
+						assert(absf(primary.global_position.distance_to(eyes) - 5.0) < 0.001)
+					results[[button, twisted]] = main.screens.map(func(s): return s.global_transform)
+					if button == "recentre":
+						assert(primary.global_transform.is_equal_approx(facing.call(0.0, 0.0)), "The primary faces the viewer")
+						assert(primary.own_turn == Quaternion.IDENTITY)
+					main.free()
+				var plain: Array = results[[button, false]]
+				var turned: Array = results[[button, true]]
+				for i in 3: assert(plain[i].origin.distance_to(turned[i].origin) < 0.002, "%s: the same places, twisted or not: %s %s" % [button, plain[i].origin, turned[i].origin])
+				assert(plain[2].is_equal_approx(turned[2]))
+				# The crooked one: levelled by the one, left as it was given by the other.
+				var wanted_basis: Basis = plain[1].basis * (askew if button == "recentre" else Basis())
+				assert(wanted_basis.is_equal_approx(turned[1].basis), button)
+
+## All that holding left ☰ does.
+func _test_hold_menu() -> void:
+	var main := FakeMain.new()
+	root.add_child(main)
+	main.xr_origin = Node3D.new()
+	main.add_child(main.xr_origin)
+	main.xr_camera = Camera3D.new()
+	main.add_child(main.xr_camera)
+	main.xr_camera.global_transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3(0.2, 1.2, 0.1))
+	var saved := FakePlacedState.new(main)
+	main.state_manager = saved
+	var keyboard := FakeKeyboard.new()
+	main.add_child(keyboard)
+	main.virtual_keyboard = keyboard
+	main.settings.grid_mode_enabled = false
+	var eyes := main.xr_camera.global_position
+	for i in 2:
+		var screen := BareScreen.new()
+		screen.main = main
+		main.add_child(screen)
+		var straight := WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, -0.8 * i), eyes), 5.0)
+		screen.global_transform = straight * Transform3D(Basis(Vector3.BACK, 0.6 - i), Vector3.ZERO)
+		screen.note_own_turn(straight.basis)
+		main.screens.append(screen)
+	main.primary_screen = main.screens[0]
+	main._ui_has_saved_offset = true
+	var stability := WorkspaceStability.new(main)
+	stability.chosen_distance = 5.0
+	stability.reset_to_viewer()
+	var ahead := WorkspaceStability.gaze_pose(main.xr_camera.global_transform, 5.0)
+	assert(main.screens[0].global_transform.is_equal_approx(ahead), "Straight ahead, facing the viewer and level")
+	var beside := WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, 0.7 - 0.8), eyes), 5.0)
+	assert(main.screens[1].global_transform.is_equal_approx(beside), "Beside it as before, and level")
+	for screen in main.screens: assert(screen.own_turn == Quaternion.IDENTITY)
+	assert(saved.saves == 1 and main.placed_ui == 1 and not main._ui_has_saved_offset, "Saved, with the menu at its usual place")
+	assert(keyboard.resets == 3 and main.composition_toast.shown == "Screens reset")
+	assert(stability.held_distance(main.primary_screen, 5.2) == 5.0, "Its distance is remembered")
+	# Without a headset nothing happens.
+	main.is_xr_active = false
+	stability.reset_to_viewer()
+	assert(saved.saves == 1)
+	main.free()
 
 func _recentre_from(head: Transform3D, screen: Transform3D, waking: bool, gaze := Transform3D.IDENTITY) -> Transform3D:
 	var origin := head

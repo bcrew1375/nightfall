@@ -59,7 +59,8 @@ screens then come to where the user looks, up or down included, as far away as
 before. Looking well up, Horizon OS also tilts the whole space, so that up there
 is straight ahead. Holding left ☰ instead straightens the screens: they come round
 to face the user and lean sideways as far as the head does (under 3° counts as
-level), at the height and up/down angle they are.
+level), at the height and up/down angle they are. That also takes out a sideways
+twist given to a screen with the grip.
 It also puts the menu and keyboard back at their usual places. Both keep the
 screens' size and distance; only a screen left far off comes back to
 eye level.

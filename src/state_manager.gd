@@ -48,6 +48,7 @@ func save_host_state():
 			"id": String(s.monitor_id),
 			"pos": [s.position.x, s.position.y, s.position.z],
 			"rot": [s.rotation.x, s.rotation.y, s.rotation.z],
+			"own_turn": [s.own_turn.x, s.own_turn.y, s.own_turn.z, s.own_turn.w],
 			"size": [s.mesh_size.x, s.mesh_size.y],
 			"curvature": s.curvature,
 			"grid_mode": s.grid_mode,
@@ -155,6 +156,7 @@ func load_host_state(ip: String):
 						var size = entry.get("size", [s.mesh_size.x, s.mesh_size.y])
 						s.position = Vector3(pos[0], pos[1], pos[2])
 						s.rotation = Vector3(rot[0], rot[1], rot[2])
+						_restore_own_turn(s, entry)
 						s.mesh_size = Vector2(size[0], size[1])
 						s.curvature = entry.get("curvature", s.curvature)
 						s.placement_radius = maxf(float(entry.get("placement_radius", 0.0)), 0.0)
@@ -338,6 +340,7 @@ func restore_placement(s: VRScreen) -> bool:
 		if entry.get("placement_grid_owned", false): s.set_meta(&"placement_grid_owned", true)
 		s.position = Vector3(pos[0], pos[1], pos[2])
 		s.rotation = Vector3(rot[0], rot[1], rot[2])
+		_restore_own_turn(s, entry)
 	s.curvature = entry.get("curvature", s.curvature)
 	s.placement_radius = maxf(float(entry.get("placement_radius", 0.0)), 0.0)
 	s.surface = int(entry.get("surface", 0))
@@ -349,6 +352,12 @@ func restore_placement(s: VRScreen) -> bool:
 		main.placement_grid.adhere(s) # A legacy grid cell: lay it on the current surface.
 	return true
 
+func _restore_own_turn(s: VRScreen, entry: Dictionary) -> void:
+	var turn = entry.get("own_turn", [0, 0, 0, 1])
+	if not turn is Array or turn.size() != 4: turn = [0, 0, 0, 1]
+	var saved := Quaternion(turn[0], turn[1], turn[2], turn[3])
+	s.own_turn = saved.normalized() if saved.length_squared() > 0.5 else Quaternion.IDENTITY
+
 ## A placement saved further away than the rays reach (older versions had no
 ## limit) comes back within ReachLimit's, so it can be grabbed again.
 func keep_in_reach(s: VRScreen) -> void:
@@ -357,9 +366,9 @@ func keep_in_reach(s: VRScreen) -> void:
 	if is_instance_valid(main.xr_camera) and main.xr_camera.is_inside_tree():
 		viewer = main.xr_camera.global_position
 	if s.is_inside_tree():
-		ReachLimit.pull_in(s, viewer, ReachLimit.MAX_SCREEN_DISTANCE)
+		ReachLimit.pull_in(s, viewer, ReachLimit.MAX_NEIGHBOUR_DISTANCE)
 	else:
-		s.position = ReachLimit.clamp_position(s.position, viewer, ReachLimit.MAX_SCREEN_DISTANCE)
+		s.position = ReachLimit.clamp_position(s.position, viewer, ReachLimit.MAX_NEIGHBOUR_DISTANCE)
 
 ## Placements saved before the capsule grid: a sphere screen's latitude was
 ## its height over the radius.

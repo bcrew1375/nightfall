@@ -11,6 +11,8 @@ class Interaction extends XRInteraction:
 	func get_active_raycast() -> RayCast3D: return main.ray
 	var clicking := true
 	func _is_now_clicking() -> bool: return clicking
+	var gripping := true
+	func _is_now_gripping() -> bool: return gripping
 
 class State extends RefCounted:
 	func save_state(): pass
@@ -174,7 +176,7 @@ func run():
 				var coordinate := Grid.coordinates(controller.anchor().affine_inverse() * (screen.surface_pose() * corner_point),shape,r)
 				assert(Grid.snap_point(coordinate,grid.steps,grid.offset).distance_to(coordinate) < 0.0001, "All four primary corners must lie on lattice points for every shape/curvature")
 	# Exercise the actual grab path: primary height is unconstrained and
-	# controller pitch still tilts the whole workspace (lying-down use).
+	# raising it still tilts the whole workspace (lying-down use).
 	owner.add_child(owner.ray)
 	owner.placement_grid = controller
 	owner.grabbed_node = screen
@@ -197,13 +199,15 @@ func run():
 	for frame in 30: grab._screen_grab.steady(owner.ray.global_transform, 0.1)
 	grab.handle_grab()
 	assert(screen.global_position.y > start_y+.5, "Primary must still move up/down freely")
-	assert(absf(screen.rotation.x - (pitch_before + 0.3 * 0.66)) < 0.01, "Primary must retain manual controller tilt")
+	assert(screen.rotation.x > pitch_before + 0.1 and screen.global_basis.z.dot((owner.xr_camera.global_position - screen.global_position).normalized()) > 0.97, "Raised, the primary tilts down to the viewer (lying-down use)")
 	assert(secondary.global_transform.is_equal_approx(screen.global_transform*owner.grab_start_primary_transform.affine_inverse()*initial_secondary), "The grid/workspace must tilt and move with primary")
 	primary_before = screen.global_transform
 	var secondary_before := secondary.global_transform
 	owner.primary_screen = secondary
 	controller.radius()
 	assert(screen.global_transform == primary_before and secondary.global_transform == secondary_before, "Changing anchor must preserve both poses")
+	_test_dock_beside_far_primary()
+	_test_grip()
 	_test_sphere_patches(owner, controller)
 	owner.free()
 	print("All screen placement grid tests passed")
@@ -244,6 +248,131 @@ func _test_click_or_drag(owner: Owner, controller: ScreenPlacementController) ->
 		assert((owner.screens[i].global_transform == placed[i]) == (owner.screens[i] != primary), "Only the primary moved")
 	assert(others.all(func(s): return not s.on_surface()))
 	primary.global_transform = placed[owner.screens.find(primary)]
+
+## The grip moves and turns one screen only, whatever Move Together says, and
+## takes it off the grid; the trigger puts it back. The primary takes the grid
+## and the screens on it along.
+func _test_grip() -> void:
+	for shape in 3:
+		for which in 2:
+			var owner := Owner.new()
+			root.add_child(owner)
+			owner.add_child(owner.xr_camera)
+			owner.add_child(owner.ray)
+			owner.xr_camera.global_position = Vector3(0, 1.2, 0)
+			owner.settings.grid_mode_enabled = shape > 0
+			owner.settings.placement_grid_shape = shape
+			for i in 2:
+				var screen := Screen.new()
+				screen.main = owner
+				screen.mesh_size = Vector2(2, 1.125)
+				screen.curvature = 2
+				owner.add_child(screen)
+				screen.global_position = Vector3(2.2 * i, 1.2, -4)
+				owner.screens.append(screen)
+			owner.primary_screen = owner.screens[0]
+			var other: VRScreen = owner.screens[1]
+			owner.placement_grid = ScreenPlacementController.new(owner)
+			if shape > 0:
+				owner.placement_grid.drag(other, 0.016)
+				assert(other.on_surface())
+			var held: VRScreen = owner.screens[which]
+			var left: VRScreen = owner.screens[1 - which]
+			var before := left.global_transform
+			var centre: Vector3 = owner.placement_grid.screen_centre(left) if shape > 0 else Vector3.ZERO
+			var drag := func(free: bool, turn: Basis) -> void:
+				var hand := Transform3D(Basis.looking_at(held.global_position - Vector3(0.2, 1, -0.2)), Vector3(0.2, 1, -0.2))
+				var grab := Interaction.new(owner)
+				owner.grabbed_node = held
+				owner.grab_group_start_transforms.clear()
+				owner.grab_start_primary_transform = held.global_transform
+				if held == owner.primary_screen:
+					for screen in owner.screens:
+						if owner.placement_grid.goes_along(screen): owner.grab_group_start_transforms[screen] = screen.global_transform
+				grab._screen_grab = ScreenGrab.new(held.global_transform, held.global_position, hand, owner.xr_camera.global_position,
+					ScreenPlacementController.group_pose(owner, held).basis if which == 0 else held.arranged_transform().basis)
+				grab._screen_grab.free = free
+				grab.clicking = not free
+				grab.gripping = free
+				for step in 31:
+					owner.ray.global_transform = hand * Transform3D(Basis().slerp(turn, step / 30.0), Vector3.ZERO)
+					for frame in 30: grab._screen_grab.steady(owner.ray.global_transform, 0.1)
+					grab.handle_grab()
+				grab.clicking = false
+				grab.gripping = false
+				grab.handle_grab()
+				assert(owner.grabbed_node == null, "Let go")
+			var twist := Basis(Vector3.UP, 0.2) * Basis(Vector3.BACK, 0.5)
+			var start := held.global_transform
+			drag.call(true, twist)
+			assert(absf(held.global_basis.get_rotation_quaternion().angle_to(start.basis.get_rotation_quaternion()) - twist.get_rotation_quaternion().get_angle()) < 0.01, "Turned as the hand, and left so")
+			assert(held.global_position.distance_to(start.origin) > 0.3)
+			if which == 0 and shape > 0:
+				assert(left.global_transform.is_equal_approx(held.global_transform * start.affine_inverse() * before), "The grid goes along as one piece")
+				assert(left.on_surface() and left.grid_mode, "and the other screen is still on it")
+				assert(owner.placement_grid.screen_centre(left).distance_to(centre) < 0.01, "at the same place")
+				assert(held.own_turn == Quaternion.IDENTITY and ScreenPlacementController.group_pose(owner, held).is_equal_approx(held.global_transform))
+				owner.free()
+				continue
+			assert(left.global_transform == before, "Only that screen")
+			assert(not other.on_surface() and (shape == 0 or not other.grid_mode))
+			assert(held.own_turn != Quaternion.IDENTITY)
+			assert(held.arranged_transform().basis.z.dot((owner.xr_camera.global_position - held.global_position).normalized()) > 0.999)
+			if which == 1:
+				drag.call(false, Basis(Vector3.UP, 0.1))
+				assert(other.on_surface() == (shape > 0), "Dragged with the trigger, it is back on the grid")
+				if shape > 0: assert(other.own_turn == Quaternion.IDENTITY)
+			# Saved and restored with the turn.
+			var state := StateManager.new(owner)
+			var turn := held.own_turn
+			held.own_turn = Quaternion.IDENTITY
+			state._restore_own_turn(held, {"own_turn": [turn.x, turn.y, turn.z, turn.w]})
+			assert(held.own_turn.is_equal_approx(turn))
+			state._restore_own_turn(held, {})
+			assert(held.own_turn == Quaternion.IDENTITY)
+			owner.free()
+
+## A 14 m screen 10 m away: beside it, another's middle is some 15 m from the
+## viewer. It must still slide all the way there, on either side.
+func _test_dock_beside_far_primary() -> void:
+	for shape in [1, 2]:
+		for side in [1.0, -1.0]:
+			var owner := Owner.new()
+			root.add_child(owner)
+			owner.add_child(owner.xr_camera)
+			owner.add_child(owner.ray)
+			owner.xr_camera.global_position = Vector3(0, 1.2, 0)
+			owner.settings.grid_mode_enabled = true
+			owner.settings.placement_grid_shape = shape
+			for i in 2:
+				var screen := Screen.new()
+				screen.main = owner
+				screen.mesh_size = Vector2(14.342, 8.068)
+				screen.curvature = 2
+				owner.add_child(screen)
+				screen.global_position = Vector3(0, 1.2, -9.8 + i)
+				owner.screens.append(screen)
+			owner.primary_screen = owner.screens[0]
+			var other: VRScreen = owner.screens[1]
+			owner.placement_grid = ScreenPlacementController.new(owner)
+			owner.placement_grid.drag(other, 0.016)
+			owner.grabbed_node = other
+			var grab := Interaction.new(owner)
+			var hand := Transform3D(Basis(), Vector3(0.2, 1.0, -0.2))
+			grab._screen_grab = ScreenGrab.new(other.global_transform, other.global_position, Transform3D(Basis.looking_at(other.global_position - hand.origin), hand.origin), owner.xr_camera.global_position)
+			var furthest := 0.0
+			for step in 160:
+				owner.ray.global_transform = Transform3D(Basis(Vector3.UP, -side * deg_to_rad(step * 0.5)), hand.origin)
+				grab._screen_grab.steady(owner.ray.global_transform, 0.1)
+				grab.handle_grab()
+				furthest = maxf(furthest, owner.placement_grid.screen_centre(other).x * side)
+			assert(furthest > 14.342 + 0.2, "Slides past the primary's edge: %.1f" % furthest)
+			# Being laid out again or restored doesn't pull it back.
+			var placed := other.global_position
+			var state := StateManager.new(owner)
+			state.keep_in_reach(other)
+			assert(other.global_position.distance_to(placed) < 0.001)
+			owner.free()
 
 func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
 	# The patch model: points lie on the sphere and the angles round-trip.

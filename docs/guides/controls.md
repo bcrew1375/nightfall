@@ -10,6 +10,11 @@ app shortcuts to that hand. PCVR games use their own bindings.
   the page like a touchscreen; it is not a desktop text-selection gesture.
 - Grip normally sends right-click. The browser provides a text-edit context
   menu with Select All, Copy, Cut and Paste where applicable.
+- Dragging a screen's grab bar with the trigger moves the screen around you,
+  always facing you. Dragging it with the grip moves and turns that screen
+  alone, with your hand, and it stays at the angle you leave it. With Grid Mode
+  on, the main screen takes the screens on the grid with it. With hand
+  tracking, pinch the bar with the middle finger instead of the index finger.
 - Right thumbstick Y scrolls. Optional **Grip Scroll** replaces right-click
   with grip-drag scrolling; controller mapping must be off. It is off by default.
 - B toggles the menu and A toggles the keyboard with the default primary hand.

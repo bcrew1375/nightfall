@@ -76,6 +76,21 @@ func controls_locked() -> bool:
 ## and it has no resizing corners.
 var room_held := false
 
+## The turn the user gave this screen with the grip, on top of the angle it is
+## arranged at. The screens move as a group by the latter: one turned aside
+## shouldn't swing the others round.
+var own_turn := Quaternion.IDENTITY
+
+func arranged_transform() -> Transform3D:
+	var pose := global_transform.orthonormalized()
+	if room_held: return pose
+	return Transform3D(pose.basis * Basis(own_turn.inverse()), pose.origin)
+
+## `arranged`: the basis it is arranged at (see own_turn).
+func note_own_turn(arranged: Basis) -> void:
+	var turn := (arranged.orthonormalized().inverse() * global_basis.orthonormalized()).get_rotation_quaternion()
+	own_turn = turn if turn.get_angle() > 0.001 and TAU - turn.get_angle() > 0.001 else Quaternion.IDENTITY
+
 func move_locked() -> bool:
 	return room_held or controls_locked()
 

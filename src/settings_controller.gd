@@ -2690,6 +2690,7 @@ func apply_screen_layout(new_layout: ScreenLayout):
 		for s in main.screens:
 			if primary_spec and s != old_primary_being_replaced and s.monitor_id == primary_spec.id:
 				s.global_transform = old_primary_being_replaced.global_transform
+				s.own_turn = old_primary_being_replaced.own_turn
 				main.set_primary_screen(s)
 				if main.screen_sources.has_method("adopt_monitor_primary"): main.screen_sources.adopt_monitor_primary(s)
 				if main.get("screen_tab_strip") != null and s.comp_corner_viewport:
@@ -2723,6 +2724,7 @@ func apply_screen_layout(new_layout: ScreenLayout):
 			new_primary = s
 	if old_primary_being_replaced and new_primary and new_primary != old_primary_being_replaced and not main.screen_sources.is_browser_screen(old_primary_being_replaced):
 		new_primary.global_transform = old_primary_being_replaced.global_transform
+		new_primary.own_turn = old_primary_being_replaced.own_turn
 	main.layout = new_layout
 	# Reassign primary BEFORE removing unwanted screens below - remove_screen()
 	# refuses to remove whatever is currently primary_screen (a real safety net
