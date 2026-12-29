@@ -80,9 +80,10 @@ func _held_number() -> float:
 
 ## The least and most it goes to.
 func _number_limits() -> Vector2:
-	if not _corner_dragged(): return Vector2(ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
-	var size: Vector2 = main.grabbed_corner_screen.mesh_size
-	return Vector2(VRScreen.min_width(size.x / maxf(size.y, 0.01)), VRScreen.MAX_WIDTH)
+	if not _corner_dragged(): return ReachLimit.distance_limits(main.grabbed_node.mesh_size)
+	var screen: VRScreen = main.grabbed_corner_screen
+	if screen.corner_limits != Vector2.ZERO: return screen.corner_limits
+	return ReachLimit.width_limits(screen.mesh_size.x / maxf(screen.mesh_size.y, 0.01), main.placement_grid.distance(screen))
 
 func _held_stick() -> Vector2:
 	var hand = main.left_hand if _active_hand == "left" else main.right_hand
@@ -1526,8 +1527,9 @@ func handle_grab():
 		_screen_grab.on_grid = secondary and on_surface_grid and not _screen_grab.free
 		held_hand = _screen_grab.steady(active_raycast.global_transform, main.get_process_delta_time())
 		# On a surface the grid decides how far away it is.
-		var furthest := ReachLimit.MAX_NEIGHBOUR_DISTANCE if _screen_grab.on_grid else ReachLimit.MAX_SCREEN_DISTANCE
-		var pose := _screen_grab.pose(held_hand, cam_pos, ReachLimit.MIN_SCREEN_DISTANCE, furthest)
+		var limits := Vector2(ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_NEIGHBOUR_DISTANCE) if _screen_grab.on_grid \
+			else ReachLimit.distance_limits(main.grabbed_node.mesh_size)
+		var pose := _screen_grab.pose(held_hand, cam_pos, limits.x, limits.y)
 		if main.grabbed_node.room_held and main.environment_manager:
 			_turn_room(pose.origin)
 			return
@@ -1682,6 +1684,8 @@ func handle_corner_resize():
 
 	if not _corner_resize_started:
 		s.begin_corner_resize()
+		# Fixed for this hold: its middle moves as it is resized.
+		s.corner_limits = _number_limits()
 		_corner_resize_started = true
 		_stick = StickSteps.new()
 	var asked := _stick_number()

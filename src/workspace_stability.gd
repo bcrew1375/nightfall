@@ -403,7 +403,7 @@ func usual_distance() -> float:
 ## layout further away than that would be pulled in as left behind.
 func bring_restored_into_view(usual := 0.0, chosen := 0.0) -> void:
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
-	chosen_distance = clampf(chosen, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE) if chosen > 0.0 else 0.0
+	chosen_distance = clampf(chosen, ReachLimit.HEAD_CLEARANCE, ReachLimit.MAX_SCREEN_DISTANCE) if chosen > 0.0 else 0.0
 	if usual > 0.0:
 		_snapshot_distance = usual
 	elif primary:
@@ -446,7 +446,7 @@ static func head_roll(viewer: Transform3D, up := Vector3.UP) -> float:
 ## own distance at eye level.
 func _reset_place(primary: VRScreen, viewer: Vector3, up: Vector3) -> Vector3:
 	var offset := primary.global_position - viewer
-	if offset.length() < ReachLimit.MIN_SCREEN_DISTANCE or too_far(offset.length(), reset_target()):
+	if offset.length() < ReachLimit.HEAD_CLEARANCE or too_far(offset.length(), reset_target()):
 		return Vector3(reset_target(), 0.0, 0.0)
 	var pitch := -asin(clampf(primary.global_basis.z.normalized().dot(up), -1.0, 1.0))
 	var height := offset.dot(up)

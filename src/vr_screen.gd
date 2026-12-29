@@ -749,6 +749,11 @@ func begin_corner_resize():
 	_corner_resize_started = false
 	_corner_snap = ScreenPlacementGrid.SlowSnap.new()
 	_corner_set_width = 0.0
+	corner_limits = Vector2.ZERO
+
+## The least and most the corner can make it wide, by how far away it was when
+## taken hold of (ReachLimit.width_limits()). Zero: only the shape counts.
+var corner_limits := Vector2.ZERO
 
 ## Set with set_corner_width(), kept until the hand moves on. 0: none.
 var _corner_set_width := 0.0
@@ -816,7 +821,10 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 	_resize_from_corner(width, aspect, corner_idx)
 
 func _resize_from_corner(width: float, aspect: float, corner_idx: int) -> void:
-	set_pinned_size(maxf(width, min_width(aspect)), aspect, 3 - corner_idx, _corner_pinned_world)
+	var limits := corner_limits if corner_limits != Vector2.ZERO else Vector2(min_width(aspect), MAX_WIDTH)
+	# One already past a limit may stay so, but goes no further.
+	width = clampf(width, minf(limits.x, mesh_size.x), maxf(limits.y, mesh_size.x))
+	set_pinned_size(width, aspect, 3 - corner_idx, _corner_pinned_world)
 	set_meta(&"placement_grid_owned", true)
 	grid_pos = Vector2i(-1, -1)
 
@@ -850,6 +858,7 @@ func set_pinned_size(width: float, aspect: float, pinned_corner: int, pinned_wor
 
 func end_corner_resize():
 	_corner_resize_started = false
+	corner_limits = Vector2.ZERO
 
 static func _make_corner_texture(corner: String, size: int = 128, thickness: int = 20, opacity: float = 0.08) -> ImageTexture:
 	var img = Image.create(size, size, false, Image.FORMAT_RGBA8)

@@ -25,6 +25,25 @@ func _init():
 	var screen := VRScreen.new()
 	assert(ReachLimit.limit_for(screen) == ReachLimit.MAX_SCREEN_DISTANCE)
 	screen.free()
+	# How large a screen can be for its distance, and how far away for its size.
+	var wide := 16.0 / 9.0
+	assert(ReachLimit.width_limits(wide, 4.0).is_equal_approx(Vector2(1.0, 16.0)))
+	assert(ReachLimit.width_limits(wide, 10.0).is_equal_approx(Vector2(2.5, 40.0)))
+	assert(ReachLimit.width_limits(wide, 1.0).is_equal_approx(Vector2(VRScreen.min_width(wide), 4.0)))
+	# An ultrawide isn't a thin strip, nor a portrait one a tower.
+	assert(is_equal_approx(ReachLimit.width_limits(32.0 / 9.0, 4.0).x, 2.0))
+	assert(is_equal_approx(ReachLimit.width_limits(9.0 / 16.0, 4.0).y, 9.0))
+	assert(ReachLimit.distance_limits(Vector2(1.6, 0.9)).is_equal_approx(Vector2(1.0, 6.4)))
+	assert(ReachLimit.distance_limits(Vector2(8.2, 8.2 / wide)).is_equal_approx(Vector2(2.05, 10.0)))
+	for size in [Vector2(0.7, 0.4), Vector2(60, 34), Vector2(0.6, 6.0)]:
+		var limits := ReachLimit.distance_limits(size)
+		assert(limits.x >= 1.0 and limits.x <= limits.y and limits.y <= 10.0)
+	# The two agree: at the furthest it can be, it is the smallest it can be there.
+	for aspect in [9.0 / 16.0, 1.0, wide, 32.0 / 9.0]:
+		var least := ReachLimit.width_limits(aspect, 6.0).x
+		assert(is_equal_approx(ReachLimit.distance_limits(Vector2(least, least / aspect)).y, 6.0))
+		var most := ReachLimit.width_limits(aspect, 6.0).y
+		assert(is_equal_approx(ReachLimit.distance_limits(Vector2(most, most / aspect)).x, 6.0))
 	# Near screens bend as before; a far one isn't bent tighter than its distance.
 	assert(ReachLimit.max_surface_radius(2.0) == 5.0 and ReachLimit.max_surface_radius(4.0) == 5.0)
 	assert(ReachLimit.max_surface_radius(8.0) >= 16.0)

@@ -9,12 +9,30 @@ const MAX_DISTANCE := 5.0
 const MAX_SCREEN_DISTANCE := 10.0
 ## A screen beside a wide one 10 m away has its own middle further off than that.
 const MAX_NEIGHBOUR_DISTANCE := 20.0
-## Only keeps a screen out of the viewer's head.
-const MIN_SCREEN_DISTANCE := 0.3
+## Nearer than this a screen is hard to take in, and to take hold of.
+const MIN_SCREEN_DISTANCE := 1.0
+## A screen any nearer is in the viewer's head: a reset brings it back out.
+const HEAD_CLEARANCE := 0.3
+## A screen's shorter side is at least this much of its distance (a 16:9 one is
+## then a quarter as wide as it is far away, 14 degrees), and its longer side at
+## most this many times it: wider than the view, with the bars still in reach.
+const LEAST_SHARE := 0.25 * 9.0 / 16.0
+const MOST_SHARE := 4.0
 const RAY_LENGTH := 40.0
 
 static func limit_for(node: Node3D) -> float:
 	return MAX_SCREEN_DISTANCE if node is VRScreen else MAX_DISTANCE
+
+## The least and the most a screen of this shape can be wide, this far away.
+static func width_limits(aspect: float, distance: float) -> Vector2:
+	aspect = maxf(aspect, 0.01)
+	var least := maxf(VRScreen.min_width(aspect), LEAST_SHARE * distance * maxf(aspect, 1.0))
+	return Vector2(least, maxf(least, minf(VRScreen.MAX_WIDTH, MOST_SHARE * distance * minf(aspect, 1.0))))
+
+## How near and how far a screen of this size can be.
+static func distance_limits(size: Vector2) -> Vector2:
+	var nearest := clampf(maxf(size.x, size.y) / MOST_SHARE, MIN_SCREEN_DISTANCE, MAX_SCREEN_DISTANCE)
+	return Vector2(nearest, clampf(minf(size.x, size.y) / LEAST_SHARE, nearest, MAX_SCREEN_DISTANCE))
 
 ## The widest radius for a grid surface around a primary this far away: 5 m for
 ## screens up to about 4 m away, then growing so a far screen isn't bent tighter.

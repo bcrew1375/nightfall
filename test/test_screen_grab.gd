@@ -98,7 +98,7 @@ func _init() -> void:
 		assert(absf(ScreenGrab.roll_of(was.basis) - main_lean) < 0.03, "Leans like it: %s" % ScreenGrab.roll_of(was.basis))
 		assert(was.basis.is_equal_approx(beside.arranged), "With no turn of its own left")
 
-	# A screen close by stays close, and can be pulled closer.
+	# A screen closer than the limit stays there, and can only be pushed away.
 	for held_by_grip in [false, true]:
 		var near := Transform3D(Basis(), Vector3(0, 1.2, -0.6))
 		var on_near := _aim(Vector3(0.05, 1.1, -0.3), near.origin)
@@ -107,7 +107,9 @@ func _init() -> void:
 		was = close.pose(on_near, VIEWER, ReachLimit.MIN_SCREEN_DISTANCE, 10.0)
 		assert(was.is_equal_approx(near), "Taking hold of it doesn't push it away")
 		for step in 30: was = close.pose(on_near.translated(on_near.basis.z * step * 0.002), VIEWER, ReachLimit.MIN_SCREEN_DISTANCE, 10.0)
-		assert(was.origin.distance_to(VIEWER) < 0.55)
+		assert(absf(was.origin.distance_to(VIEWER) - 0.6) < 0.001, "No closer: %s" % was.origin.distance_to(VIEWER))
+		for step in 90: was = close.pose(on_near.translated(-on_near.basis.z * step * 0.002), VIEWER, ReachLimit.MIN_SCREEN_DISTANCE, 10.0)
+		assert(was.origin.distance_to(VIEWER) > 0.7, "Away it goes: %s" % was.origin.distance_to(VIEWER))
 
 	# So does one picked up high above the viewer, where only a screen facing
 	# straight down has no telling.

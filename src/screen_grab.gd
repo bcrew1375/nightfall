@@ -238,8 +238,8 @@ func pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: float) -
 	if free: return _free_pose(hand, viewer, nearest, furthest)
 	if on_grid: return _grid_pose(hand.origin, forward, viewer, nearest, furthest)
 	var pushed := signf(_travel) * maxf(absf(_travel) - PUSH_SLACK, 0.0) * PUSH
-	# One already past the limit may stay there, but goes no further.
-	_away = clampf(_away + pushed - _pushed, nearest, maxf(furthest, _away))
+	# One already past a limit may stay there, but goes no further.
+	_away = clampf(_away + pushed - _pushed, minf(nearest, _away), maxf(furthest, _away))
 	_pushed = pushed
 	# Viewer and screen turn as one piece, so the grabbed point stays as far from
 	# the viewer too: where the pointer meets that sphere is where it goes.
@@ -268,6 +268,7 @@ func _free_pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: fl
 	if pushed != 0.0: _fixed = 0.0
 	var basis := (hand.basis.orthonormalized() * _hand_basis.inverse() * _basis).orthonormalized()
 	var held := hand.origin - basis * _point
+	nearest = minf(nearest, _away)
 	furthest = maxf(furthest, _away)
 	if _fixed > 0.0:
 		nearest = _fixed
@@ -286,6 +287,7 @@ func _free_pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: fl
 
 ## On a grid the surface sets the angle afterwards; until then, face the viewer.
 func _grid_pose(from: Vector3, forward: Vector3, viewer: Vector3, nearest: float, furthest: float) -> Transform3D:
+	nearest = minf(nearest, _away)
 	var result := Transform3D(Basis.IDENTITY, from + forward * reach)
 	# The facing depends on where the centre is and the other way round.
 	for round in 6:

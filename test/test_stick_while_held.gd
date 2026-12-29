@@ -74,6 +74,7 @@ func _run() -> void:
 	await _test_who()
 	await _test_corner()
 	_test_scroll()
+	await _test_limits()
 	await _test_label()
 	await _test_angle()
 	owner.free()
@@ -201,6 +202,48 @@ func _test_corner() -> void:
 		hands.handle_corner_resize()
 		assert(owner.grabbed_corner_idx == -1 and hands.tab_drag_stick().is_empty())
 	owner.settings.grid_mode_enabled = false
+
+## As near, far, small and large as a screen can be, by the thumbstick and by hand.
+func _test_limits() -> void:
+	var screen: VRScreen = owner.screens[1]
+	for trigger in [true, false]:
+		for case in [[Vector2(8, 4.5), 2.0, 10.0], [Vector2(1, 0.5625), 1.0, 4.0]]:
+			screen.mesh_size = case[0]
+			var start := await _take(screen, trigger)
+			# Off its limits at 7 m, the small one stays until it is brought nearer.
+			_flick(1.0, false, trigger)
+			assert(_away(screen) >= 6.99)
+			assert(hands.tab_drag_stick() == [case[2] > 7.0, true])
+			for i in 100: _flick(-1.0, false, trigger)
+			assert(is_equal_approx(_away(screen), case[1]) and hands.tab_drag_stick() == [true, false], "%s" % _away(screen))
+			for i in 60:
+				owner.hand_raycast.global_transform = start.translated_local(Vector3(0, 0, i * 0.005))
+				_frame(trigger, not trigger)
+			assert(_away(screen) > case[1] - 0.001, "Nor by hand: %s" % _away(screen))
+			for i in 100: _flick(1.0, false, trigger)
+			assert(is_equal_approx(_away(screen), case[2]) and hands.tab_drag_stick() == [false, true], "%s" % _away(screen))
+			_let_go()
+	screen.mesh_size = Vector2(8, 4.5)
+	for way in [-1.0, 1.0]:
+		await _place()
+		_aim(screen.corner_handles[1].global_position)
+		var start := owner.hand_raycast.global_transform
+		owner.grabbed_corner_screen = screen
+		owner.grabbed_corner_idx = 1
+		for i in 3: _held_frame(true)
+		var limits := ReachLimit.width_limits(16.0 / 9.0, 7.0)
+		var limit := limits.x if way < 0.0 else limits.y
+		for i in 400: _flick(way, true)
+		assert(absf(screen.mesh_size.x - limit) < 0.01, "%s, not %s" % [screen.mesh_size.x, limit])
+		assert(hands.tab_drag_stick() == [way < 0.0, way > 0.0])
+		for i in 60:
+			owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, -way * i * 0.01), Vector3.ZERO) * start
+			_held_frame(true)
+		assert(screen.mesh_size.x > limits.x - 0.01 and screen.mesh_size.x < limits.y + 0.01, "Nor by hand: %s" % screen.mesh_size.x)
+		hands.trigger = false
+		hands.handle_corner_resize()
+		assert(screen.corner_limits == Vector2.ZERO)
+		screen.mesh_size = Vector2(8, 4.5)
 
 ## It doesn't also scroll what is behind, until it is back in the middle.
 func _test_scroll() -> void:

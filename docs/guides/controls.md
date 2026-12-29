@@ -35,7 +35,9 @@ app shortcuts to that hand. PCVR games use their own bindings.
 - Right thumbstick click toggles SBS off/on using the last Stretch or Crop mode
   chosen in the menu. It does not cycle between Stretch and Crop.
 - Point at grab bars or corner handles to move or resize screens. A screen follows
-  the pointer; move your hand away or closer to push or pull it, up to 10 m.
+  the pointer; move your hand away or closer to push or pull it, from 1 m to 10 m.
+  How near and far also depends on its size: a 16:9 screen is always between a
+  quarter of and four times as wide as it is far away.
   Dragging the main screen with the trigger carries the others along. Browser
   controls appear above browser content when you point at that area.
 

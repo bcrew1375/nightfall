@@ -397,8 +397,15 @@ moved without the others.
   the primary. (For a while another screen came to line up with the primary in
   every direction instead. Wherever it was made to line up, it looked askew or
   rocked somewhere else, so it only takes on the lean.)
-- **Nearest:** a screen can be pulled in to 0.3 m. A 1 m minimum pushed screens
-  set closer than that away as soon as they were dragged.
+- **Limits:** no closer than 1 m. Its shorter side is at least 9/64 of its
+  distance (a 16:9 screen is then a quarter as wide as it is far away, 14 degrees)
+  and its longer side at most four times it: larger than the view, on request, with
+  the bars still in reach (`ReachLimit.width_limits()`, `distance_limits()`). They
+  hold for the thumbstick and by hand, for moving and resizing. A screen already
+  past one stays as it is and can only be brought back towards it. For a while a
+  screen could be pulled in to 0.3 m, as a fixed 1 m minimum pushed closer ones
+  away as soon as they were dragged. The least width at any distance, 0.6 m or 0.4 m high, is the original one. On a
+  grid, the grid still decides the distance. Not yet tried in the headset.
 - **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
   hand, twist included, and it stays at the angle it is left. It moves
   alone and leaves the grid until it is dragged with the trigger, or the shape
@@ -425,7 +432,8 @@ moved without the others.
   on its label in 0.1 m steps (`StickSteps`): the distance by a bar, the width by a
   corner. It then stays exact until the hand moves on: 3 cm towards or away, or
   2% of the width at a corner. This replaced a number pad in the **+ Add** menu,
-  which was the wrong place for it and clumsy. Not yet tried in the headset.
+  which was the wrong place for it and clumsy. The label lies along the held screen.
+  The user confirmed on a Quest 3 on 2026-12-29 that it works.
 - **Own turn:** `VRScreen.own_turn` is what the grip turned a screen by, on top of
   the angle it is arranged at. Dragging the group, left ☰ and Meta go by
   the arranged angle of the primary, or one twisted by hand would swing the
