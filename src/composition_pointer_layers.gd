@@ -15,6 +15,13 @@ const DRAG_DOT_PX := 96.0
 const DRAG_DOT_ANGLE := 0.022
 var _drag_root: Control = null
 var _drag_label: Label = null
+var _drag_panel_style: StyleBoxFlat = null
+var _drag_arrows: Control = null
+## Whether the thumbstick can take the number shown up, and down. Empty: it does nothing.
+var _drag_stick: Array = []
+const DRAG_ARROWS := Vector2(26, 48)
+const DRAG_ARROWS_GAP := 16.0
+const DRAG_MARGIN := 20.0
 ## The cursor target's size before a drag, restored when it ends.
 var _rest_size := Vector2i.ZERO
 
@@ -190,8 +197,9 @@ func _build_drag_art() -> void:
 	style.border_color = Color(1.0, 0.82, 0.1, 0.95)
 	style.set_border_width_all(4)
 	style.set_corner_radius_all(16)
-	style.content_margin_left = 20
-	style.content_margin_right = 20
+	style.content_margin_left = DRAG_MARGIN
+	style.content_margin_right = DRAG_MARGIN
+	_drag_panel_style = style
 	panel.add_theme_stylebox_override("panel", style)
 	_drag_root.add_child(panel)
 	_drag_label = Label.new()
@@ -202,13 +210,45 @@ func _build_drag_art() -> void:
 	_drag_label.add_theme_font_size_override("font_size", 40)
 	_drag_label.add_theme_color_override("font_color", Color.WHITE)
 	panel.add_child(_drag_label)
+	_drag_arrows = Control.new()
+	_drag_arrows.name = "DragStickArrows"
+	_drag_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_arrows.size = DRAG_ARROWS
+	_drag_arrows.visible = false
+	_drag_arrows.draw.connect(_draw_drag_arrows)
+	_drag_root.add_child(_drag_arrows)
+
+## Up and down, one above the other; the one that can't go on is dim.
+func _draw_drag_arrows() -> void:
+	if _drag_stick.is_empty(): return
+	var w := DRAG_ARROWS.x
+	var h := DRAG_ARROWS.y
+	for i in 2:
+		var tip := 0.0 if i == 0 else h
+		var base := h * 0.4 if i == 0 else h * 0.6
+		_drag_arrows.draw_colored_polygon(PackedVector2Array([Vector2(w * 0.5, tip), Vector2(w, base), Vector2(0, base)]),
+			Color(1, 1, 1, 0.9 if _drag_stick[i] else 0.2))
+
+func _show_drag_arrows(title: String, stick: Array) -> void:
+	_drag_arrows.visible = not stick.is_empty()
+	if stick != _drag_stick:
+		_drag_stick = stick
+		_drag_arrows.queue_redraw()
+	# The arrows and the text are centred together.
+	var room := DRAG_ARROWS.x + DRAG_ARROWS_GAP if not stick.is_empty() else 0.0
+	_drag_panel_style.content_margin_left = DRAG_MARGIN + room
+	if stick.is_empty(): return
+	var width := _drag_label.get_theme_font("font").get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_drag_label.get_theme_font_size("font_size")).x
+	var panel := (_drag_label.get_parent() as Control).get_rect()
+	_drag_arrows.position = Vector2(panel.get_center().x - (room + width) * 0.5, panel.get_center().y - DRAG_ARROWS.y * 0.5)
 
 ## The pointer while a tab is dragged: the dot at `point`, the tab's label
 ## below it, facing the viewer. Shown even where the ray hits nothing.
 ## The cursor target is resized for the drag. Under GLES that rebuilds the
 ## layer's swapchain, so it happens only when a drag starts and ends
 ## (end_drag()), never per frame.
-func show_drag(point: Vector3, camera_position: Vector3, title: String) -> bool:
+func show_drag(point: Vector3, camera_position: Vector3, title: String, stick: Array = []) -> bool:
 	if not cursor_layer or not _drag_root: return false
 	if _rest_size == Vector2i.ZERO:
 		_rest_size = cursor_viewport.size
@@ -217,6 +257,7 @@ func show_drag(point: Vector3, camera_position: Vector3, title: String) -> bool:
 	if _circle_rect: _circle_rect.visible = false
 	_drag_root.visible = true
 	_drag_label.text = title
+	_show_drag_arrows(title, stick)
 	var to_camera := camera_position - point
 	var distance := maxf(to_camera.length(), 0.3)
 	var metres_per_px := distance * DRAG_DOT_ANGLE / DRAG_DOT_PX

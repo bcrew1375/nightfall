@@ -24,6 +24,8 @@ class Owner extends Node3D:
 	var controller_mapper = null
 	var virtual_keyboard = null
 	var right_hand = null
+	var grabbed_node = null
+	var grabbed_corner_idx := -1
 	var stream_backend := Backend.new()
 	var layout := Layout.new()
 	var screen_sources := FakeScreenSources.new()

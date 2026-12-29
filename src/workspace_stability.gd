@@ -247,7 +247,7 @@ func _settle_pending(head: Transform3D) -> void:
 ## How far away Reset puts a primary screen of ordinary size, as at startup.
 const RESET_DISTANCE := 2.16
 
-## The distance typed for the primary on this PC (0: none), where the menu's
+## The distance last set for the primary with the thumbstick on this PC (0: none), where the menu's
 ## default positions button puts it.
 var chosen_distance := 0.0
 

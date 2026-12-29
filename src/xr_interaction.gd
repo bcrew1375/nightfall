@@ -53,6 +53,49 @@ func tab_drag_title() -> String:
 	if _screen_dragged(): return distance_label(main.placement_grid.distance(main.grabbed_node))
 	return _tab_drag_title
 
+## Whether the thumbstick can take the number on that label up, and down; empty
+## when it does nothing to it.
+func tab_drag_stick() -> Array:
+	if not _stick_sets_number(): return []
+	var limits := _number_limits()
+	var value := _held_number()
+	return [value < limits.y - 0.001, value > limits.x + 0.001]
+
+var _stick := StickSteps.new()
+## A stick pushed while a screen is held doesn't scroll, nor once let go until it is back.
+var _stick_was_for_screen := false
+
+## Held by a corner the thumbstick sets a screen's width, by a bar its distance,
+## unless the grid decides that.
+func _stick_sets_number() -> bool:
+	if not main.is_xr_active or main._is_using_hands: return false
+	if main.controller_mapper and main.controller_mapper.is_active(): return false
+	if main.virtual_keyboard and main.virtual_keyboard.trackpad_active: return false
+	if _corner_dragged(): return true
+	if not _screen_dragged() or _screen_grab == null: return false
+	return _screen_grab.free or main.grabbed_node == main.primary_screen or not main.settings.grid_mode_enabled
+
+func _held_number() -> float:
+	return main.grabbed_corner_screen.mesh_size.x if _corner_dragged() else main.placement_grid.distance(main.grabbed_node)
+
+## The least and most it goes to.
+func _number_limits() -> Vector2:
+	if not _corner_dragged(): return Vector2(ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
+	var size: Vector2 = main.grabbed_corner_screen.mesh_size
+	return Vector2(VRScreen.min_width(size.x / maxf(size.y, 0.01)), VRScreen.MAX_WIDTH)
+
+func _held_stick() -> Vector2:
+	var hand = main.left_hand if _active_hand == "left" else main.right_hand
+	return hand.get_vector2("primary") if hand else Vector2.ZERO
+
+## The number the thumbstick asks for this frame, or 0.
+func _stick_number() -> float:
+	if not _stick_sets_number(): return 0.0
+	var steps := _stick.step(_held_stick(), main.get_process_delta_time())
+	if steps == 0: return 0.0
+	var limits := _number_limits()
+	return StickSteps.stepped(_held_number(), steps, limits.x, limits.y)
+
 func tab_drag_point() -> Vector3:
 	if _corner_dragged(): return main.grabbed_corner_screen.corner_handles[main.grabbed_corner_idx].global_position
 	if _screen_dragged():
@@ -1411,6 +1454,7 @@ var _held_bar: StringName = &""
 func _grab_screen(target: Dictionary, active_raycast: RayCast3D) -> void:
 	var bar: MeshInstance3D = target.screen.grab_bar
 	_held_bar = target.action
+	_stick = StickSteps.new()
 	main.grabbed_node = target.screen
 	main.grabbed_bar = bar
 	var grab_point = active_raycast.get_collision_point()
@@ -1454,6 +1498,10 @@ func handle_grab():
 	var held_hand := Transform3D.IDENTITY
 	if pointed:
 		var had_started := _screen_grab.started
+		var asked := _stick_number()
+		if asked > 0.0:
+			_screen_grab.set_away(asked)
+			if not secondary and main.workspace_stability: main.workspace_stability.chosen_distance = asked
 		if not _screen_grab.start(active_raycast.global_transform):
 			# Only a click so far: nothing moves, and nothing leaves the grid.
 			if not _is_still_holding():
@@ -1624,6 +1672,9 @@ func handle_corner_resize():
 	if not _corner_resize_started:
 		s.begin_corner_resize()
 		_corner_resize_started = true
+		_stick = StickSteps.new()
+	var asked := _stick_number()
+	if asked > 0.0: s.set_corner_width(asked)
 	s.apply_corner_resize(ray_origin, ray_dir, main.grabbed_corner_idx, tile_aspect)
 	if main.settings.grid_mode_enabled:
 		main.placement_grid.show_guide(main.placement_grid.to_grid(main.placement_grid.anchor().affine_inverse() * s.global_position), s)
@@ -1791,6 +1842,12 @@ func _process_grip_scroll(ray: RayCast3D, trigger: bool, grip: bool) -> bool:
 
 func handle_scroll():
 	if _drag_scroll.consuming: return
+	if main.grabbed_node is VRScreen or main.grabbed_corner_idx >= 0:
+		_stick_was_for_screen = true
+		return
+	if _stick_was_for_screen:
+		if main.right_hand and main.right_hand.get_vector2("primary").length() > StickSteps.LET_GO: return
+		_stick_was_for_screen = false
 	var browser = main.screen_sources.focused_browser()
 	var ray := get_active_raycast()
 	if ray and ray.is_colliding():

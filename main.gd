@@ -1058,7 +1058,7 @@ func _update_cursor_layer():
 		return
 	# Dragging a tab: the cursor carries the tab's label, also over empty space.
 	if xr_interaction and xr_interaction.tab_drag_title() != "":
-		if composition_pointers.show_drag(xr_interaction.tab_drag_point(), xr_camera.global_position, xr_interaction.tab_drag_title()):
+		if composition_pointers.show_drag(xr_interaction.tab_drag_point(), xr_camera.global_position, xr_interaction.tab_drag_title(), xr_interaction.tab_drag_stick()):
 			composition_pointers.hide_all_embedded(screens)
 			if pointer_cursor: pointer_cursor.visible = false
 			if contact_dot: contact_dot.visible = false

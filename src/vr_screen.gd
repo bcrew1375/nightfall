@@ -718,25 +718,6 @@ func resize_to_aspect(w: int, h: int):
 		return
 	_resize_to_aspect(w, h)
 
-## A new width with the same shape, about the screen's middle.
-func set_width(width: float) -> void:
-	if on_surface() and main != null and main.get("placement_grid") != null:
-		main.placement_grid.keep_grid(func(): _set_width(width))
-		return
-	_set_width(width)
-
-func _set_width(width: float) -> void:
-	var aspect := mesh_size.x / maxf(mesh_size.y, 0.01)
-	width = maxf(width, min_width(aspect))
-	mesh_size = Vector2(width, width / aspect)
-	if is_flat() and mesh is QuadMesh:
-		mesh.size = mesh_size
-		set_collision_flat()
-	else:
-		apply_curvature()
-	update_corner_positions()
-	update_bezel_size()
-
 static func min_width(aspect: float) -> float:
 	return maxf(0.6, 0.4 * aspect)
 
@@ -767,6 +748,19 @@ var _corner_snap := ScreenPlacementGrid.SlowSnap.new()
 func begin_corner_resize():
 	_corner_resize_started = false
 	_corner_snap = ScreenPlacementGrid.SlowSnap.new()
+	_corner_set_width = 0.0
+
+## Set with set_corner_width(), kept until the hand moves on. 0: none.
+var _corner_set_width := 0.0
+var _corner_set_from: Variant = null
+## Of the width: how far the corner has to be dragged to change a set size again.
+const CORNER_SET_SLACK := 0.02
+const MAX_WIDTH := 40.0
+
+## Gives the screen this width while its corner is held, exactly: off the grid's steps.
+func set_corner_width(width: float) -> void:
+	_corner_set_width = width
+	_corner_set_from = null
 
 func corner_surface_point(index: int) -> Vector3:
 	var x_sign := -1.0 if index in [0, 2] else 1.0
@@ -801,6 +795,17 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 	var x_sign := -1.0 if corner_idx in [0, 2] else 1.0
 	var y_sign := 1.0 if corner_idx < 2 else -1.0
 	var diagonal := Vector2(x_sign, y_sign / aspect)
+	if _corner_set_width > 0.0:
+		if _corner_set_from == null: _corner_set_from = hit
+		var off: Vector3 = hit - _corner_set_from
+		if absf(Vector2(off.x, off.y).dot(diagonal) / diagonal.length_squared()) < CORNER_SET_SLACK * _corner_set_width:
+			_resize_from_corner(_corner_set_width, aspect, corner_idx)
+			return
+		# The hand goes on from here, without a jump.
+		_corner_start_width = _corner_set_width
+		_corner_start_hit = hit
+		_corner_snap = ScreenPlacementGrid.SlowSnap.new()
+		_corner_set_width = 0.0
 	var delta_hit := Vector2(hit.x - _corner_start_hit.x, hit.y - _corner_start_hit.y)
 	var width := _corner_start_width + delta_hit.dot(diagonal) / diagonal.length_squared()
 	if main.get("placement_grid") != null and ScreenPlacementGrid.single_surface(main.placement_grid.shape()):
@@ -808,6 +813,9 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 		# independently (which would stretch the content).
 		var diagonal_size := _corner_snap.sample(Vector3(width * diagonal.length(), 0, 0), get_process_delta_time(), main.settings.placement_grid_spacing)
 		width = diagonal_size.x / diagonal.length()
+	_resize_from_corner(width, aspect, corner_idx)
+
+func _resize_from_corner(width: float, aspect: float, corner_idx: int) -> void:
 	set_pinned_size(maxf(width, min_width(aspect)), aspect, 3 - corner_idx, _corner_pinned_world)
 	set_meta(&"placement_grid_owned", true)
 	grid_pos = Vector2i(-1, -1)

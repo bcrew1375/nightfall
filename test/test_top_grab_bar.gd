@@ -89,8 +89,10 @@ func _run() -> void:
 	print("All top grab bar tests passed")
 	quit()
 
+func _make_owner() -> Owner: return Owner.new()
+
 func _set_up() -> void:
-	owner = Owner.new()
+	owner = _make_owner()
 	owner.screen_sources = Sources.new()
 	root.add_child(owner)
 	for node in [owner.hand_raycast, owner.xr_camera]: owner.add_child(node)

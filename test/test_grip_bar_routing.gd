@@ -6,6 +6,8 @@ class Backend extends RefCounted:
 	var clicks: Array = []
 	func send_mouse_button_event(action: int, button: int): clicks.append([action, button])
 	func stop_mouse_follow(): pass
+	var scrolls := 0
+	func send_scroll_event(_clicks): scrolls += 1
 
 class Sources extends RefCounted:
 	func cancel_browser_pointers_except(_screen = null): pass
@@ -226,7 +228,7 @@ func _test_grid_goes_along() -> void:
 	owner.settings.secondary_screens_locked = false
 	owner.settings.grid_mode_enabled = false
 
-## A screen the grip or a typed distance took off the grid stays loose, until
+## A screen the grip took off the grid stays loose, until
 ## Grid Mode is turned on again or the shape changes: then it is back on it, and
 ## Grid Curve moves it. One that was never on it stays free.
 func _test_back_on_grid() -> void:
@@ -235,7 +237,7 @@ func _test_back_on_grid() -> void:
 	var grid := owner.placement_grid
 	var shapes := [ScreenPlacementGrid.Shape.CYLINDER, ScreenPlacementGrid.Shape.SPHERE]
 	for shape in shapes:
-		for case in ["grip", "distance", "shape", "never"]:
+		for case in ["grip", "shape", "never"]:
 			owner.settings.grid_mode_enabled = true
 			owner.settings.placement_grid_shape = shape
 			for screen in owner.screens:
@@ -249,8 +251,7 @@ func _test_back_on_grid() -> void:
 			if case != "never":
 				grid.adhere(other)
 				assert(other.on_surface())
-			if case == "distance": grid.set_distance(other, 5.0)
-			else: grid.take_off_grid(other)
+			grid.take_off_grid(other)
 			assert(not other.on_surface() and not other.grid_mode)
 			var loose := other.global_transform
 			grid.set_curve(70)

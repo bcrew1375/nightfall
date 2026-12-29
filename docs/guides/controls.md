@@ -15,6 +15,10 @@ app shortcuts to that hand. PCVR games use their own bindings.
   alone, with your hand, and it stays at the angle you leave it. With Grid Mode
   on, the main screen takes the screens on the grid with it. With hand
   tracking, pinch the bar with the middle finger instead of the index finger.
+- While you hold a screen by a bar, push that hand's thumbstick up or down to
+  move it 0.1 m further or nearer; hold it to keep going. By a corner, it makes
+  the screen larger or smaller. The arrows by the number show when it can. It
+  doesn't change the distance of a screen on the grid, which the grid decides.
 - A second grab bar sits between a screen and the controls that open above it. It
   does the same as the one below, for when another screen covers that one. It is
   hidden while a menu is open there.

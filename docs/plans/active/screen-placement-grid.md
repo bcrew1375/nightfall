@@ -193,7 +193,7 @@ be one surface, so screens just line up next to each other.
   corner's surface position; a primary resized on the sphere may sit off the
   equator, and the anchor frame accounts for that.
 - **Changing shape or grid mode** lays every grid screen onto the new surface
-  where it is, also one the grip or a typed distance had taken off it. A screen
+  where it is, also one the grip had taken off it. A screen
   that was never on it, such as a browser that didn't fit, stays free. Turning
   Grid Mode off and on again leaves every screen where it was. (Rows above and
   below used to come back nearer the middle each time.)
@@ -421,6 +421,11 @@ moved without the others.
   keeps the bar away. In 4,000 simulated random layouts of four screens this
   raised how often a screen has a bar in reach from 76% to 87% (90% without that
   rule). The user confirmed on a Quest 3 on 2026-12-29 that they work well.
+- **Exact numbers:** the thumbstick of the hand holding a screen changes the number
+  on its label in 0.1 m steps (`StickSteps`): the distance by a bar, the width by a
+  corner. It then stays exact until the hand moves on: 3 cm towards or away, or
+  2% of the width at a corner. This replaced a number pad in the **+ Add** menu,
+  which was the wrong place for it and clumsy. Not yet tried in the headset.
 - **Own turn:** `VRScreen.own_turn` is what the grip turned a screen by, on top of
   the angle it is arranged at. Dragging the group, left ☰ and Meta go by
   the arranged angle of the primary, or one twisted by hand would swing the

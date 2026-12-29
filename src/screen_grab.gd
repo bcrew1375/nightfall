@@ -80,6 +80,8 @@ var _spin := Vector3.ZERO
 var _hand := Vector3.ZERO
 var _forward := Vector3.FORWARD
 var _pushed := 0.0
+## Metres away it was set to with set_away(), kept until the hand pushes or pulls. 0: none.
+var _fixed := 0.0
 var _travel := 0.0 # Of the hand, along where it pointed at the time.
 var _moving := Vector3.ZERO # The hand's movement a frame, over the last few.
 var _turning := 0.0
@@ -124,6 +126,15 @@ func start(hand: Transform3D) -> bool:
 				or hand.origin.distance_to(_hand) > START_TRAVEL \
 				or (free and (hand.basis.orthonormalized() * _hand_basis.inverse()).get_rotation_quaternion().get_angle() > START_TWIST)
 	return started
+
+## Puts the screen this far from the viewer, from the next pose() on. It stays
+## there until the hand has moved PUSH_SLACK towards or away again.
+func set_away(metres: float) -> void:
+	started = true
+	_away = metres
+	_fixed = metres
+	_travel = 0.0
+	_pushed = 0.0
 
 ## The hand without its tremor, for pose() and settle(). Call it once a frame.
 func steady(hand: Transform3D, delta: float) -> Transform3D:
@@ -254,9 +265,13 @@ func _free_pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: fl
 	var pushed := signf(_travel) * maxf(absf(_travel) - PUSH_SLACK, 0.0) * PUSH
 	reach = maxf(reach + pushed - _pushed, MIN_REACH)
 	_pushed = pushed
+	if pushed != 0.0: _fixed = 0.0
 	var basis := (hand.basis.orthonormalized() * _hand_basis.inverse() * _basis).orthonormalized()
 	var held := hand.origin - basis * _point
 	furthest = maxf(furthest, _away)
+	if _fixed > 0.0:
+		nearest = _fixed
+		furthest = _fixed
 	for round in 6:
 		var distance := (held + forward * reach).distance_to(viewer)
 		reach = maxf(reach + clampf(distance, nearest, furthest) - distance, MIN_REACH)
