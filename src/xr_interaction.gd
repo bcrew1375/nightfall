@@ -1035,7 +1035,7 @@ func handle_pointer_interaction():
 		elif t.role == &"grab_bar":
 			if is_now_clicking and not main.grabbed_node and main.grabbed_corner_idx < 0 and not mid_content_drag:
 				_grab_screen(parent, active_raycast)
-				if main.grabbed_node == main.primary_screen and main.placement_grid.carries_all():
+				if main.grabbed_node == main.primary_screen:
 					main.grab_start_primary_transform = ScreenPlacementController.group_pose(main, main.primary_screen)
 					for other in main.screens:
 						if other != main.primary_screen:
@@ -1434,9 +1434,6 @@ func handle_grab():
 			return
 		if not had_started and _screen_grab.free:
 			main.placement_grid.take_off_grid(main.grabbed_node)
-		elif not had_started and main.grabbed_node == main.primary_screen and not main.grabbed_node.room_held \
-				and not main.placement_grid.carries_all():
-			main.placement_grid.free_others()
 		elif not had_started and secondary:
 			main.grabbed_node.grid_mode = main.settings.grid_mode_enabled # Back on it after the grip.
 		_screen_grab.on_grid = secondary and on_surface_grid and not _screen_grab.free

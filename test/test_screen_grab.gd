@@ -195,14 +195,5 @@ func _init() -> void:
 		sliding.settle(Transform3D(Basis.IDENTITY, Vector3(x, 1.2, -10)), turned)
 	assert(absf(x - 10.0 * tan(deg_to_rad(40.0))) < 0.1, "Under the pointer on the wall")
 
-	# On until turned off, and remembered.
-	var settings := AppSettings.new()
-	assert(settings.move_screens_together)
-	settings.move_screens_together = false
-	var config := ConfigFile.new()
-	SettingsPersistence.write_app(config, settings)
-	var restored := AppSettings.new()
-	SettingsPersistence.read_app(config, restored, true, [0, 1, 2])
-	assert(not restored.move_screens_together)
 	print("All screen_grab tests passed")
 	quit()

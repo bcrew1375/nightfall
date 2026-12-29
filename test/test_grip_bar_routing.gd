@@ -124,12 +124,11 @@ func _let_go() -> void:
 	assert(owner.grabbed_node == null)
 	owner.stream_backend.clicks.clear()
 
-## Move Together: a primary the grip twisted carries the other screen exactly as
+## Dragged with the trigger, a primary the grip twisted carries the other screen exactly as
 ## a straight one does, from the press to letting go.
 func _test_carry() -> void:
 	var primary: VRScreen = owner.screens[0]
 	var other: VRScreen = owner.screens[1]
-	owner.settings.move_screens_together = true
 	var results := []
 	for twist in [Basis(), Basis(Vector3.UP, 0.25) * Basis(Vector3.BACK, 0.6)]:
 		primary.global_transform = Transform3D(Basis(), Vector3(0, 0, -4))
@@ -164,7 +163,6 @@ func _test_grid_goes_along() -> void:
 	var primary: VRScreen = owner.screens[0]
 	var other: VRScreen = owner.screens[1]
 	owner.settings.grid_mode_enabled = true
-	owner.settings.move_screens_together = false # It doesn't matter for the grip.
 	for case in [[0, true, false], [2, true, false], [2, false, false], [2, false, true]]:
 		owner.settings.placement_grid_shape = case[0]
 		var docked: bool = case[1]

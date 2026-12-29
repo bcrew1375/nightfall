@@ -213,8 +213,8 @@ func run():
 	print("All screen placement grid tests passed")
 	quit()
 
-## With Move Together off, a click on the primary's bar leaves the others on the
-## grid; moving it lets go of them, and they stay where they are.
+## A click on the primary's bar moves nothing. Dragging it takes the others along,
+## still on the grid.
 func _test_click_or_drag(owner: Owner, controller: ScreenPlacementController) -> void:
 	var primary: VRScreen = owner.primary_screen
 	var others: Array = owner.screens.filter(func(s): return s != primary)
@@ -228,6 +228,8 @@ func _test_click_or_drag(owner: Owner, controller: ScreenPlacementController) ->
 	var hand := Transform3D(Basis.looking_at(primary.global_position - owner.xr_camera.global_position), owner.xr_camera.global_position)
 	var press := func() -> Interaction:
 		owner.grabbed_node = primary
+		owner.grab_start_primary_transform = primary.global_transform
+		for screen in others: owner.grab_group_start_transforms[screen] = screen.global_transform
 		owner.ray.global_transform = hand
 		var pressed := Interaction.new(owner)
 		pressed._screen_grab = ScreenGrab.new(primary.global_transform, primary.global_position, hand, owner.xr_camera.global_position)
@@ -244,13 +246,15 @@ func _test_click_or_drag(owner: Owner, controller: ScreenPlacementController) ->
 	for frame in 30: grab._screen_grab.steady(owner.ray.global_transform, 0.1)
 	grab.handle_grab()
 	owner.grabbed_node = null
+	owner.grab_group_start_transforms.clear()
+	var delta: Transform3D = primary.global_transform * placed[owner.screens.find(primary)].affine_inverse()
+	assert(not delta.is_equal_approx(Transform3D.IDENTITY))
 	for i in owner.screens.size():
-		assert((owner.screens[i].global_transform == placed[i]) == (owner.screens[i] != primary), "Only the primary moved")
-	assert(others.all(func(s): return not s.on_surface()))
-	primary.global_transform = placed[owner.screens.find(primary)]
+		assert(owner.screens[i].global_transform.is_equal_approx(delta * placed[i]), "They move as one")
+	assert(others.all(func(s): return s.on_surface()))
+	for i in owner.screens.size(): owner.screens[i].global_transform = placed[i]
 
-## The grip moves and turns one screen only, whatever Move Together says, and
-## takes it off the grid; the trigger puts it back. The primary takes the grid
+## The grip moves and turns one screen only, and takes it off the grid; the trigger puts it back. The primary takes the grid
 ## and the screens on it along.
 func _test_grip() -> void:
 	for shape in 3:
@@ -608,8 +612,7 @@ func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController
 	assert(controller.screen_centre(secondary).distance_to(centre) < 0.001 and primary.mesh_size == primary_size)
 	assert(controller.set_width(secondary, 0.01) and secondary.mesh_size.x >= 0.6, "Never too small to grab")
 	# Distance of the main screen: it goes there at its real size, straight
-	# along the line of sight. With Move Together on, the others come along.
-	owner.settings.move_screens_together = true
+	# along the line of sight, and the others come along.
 	var direction := (primary.global_position - viewer).normalized()
 	var between := secondary.global_position - primary.global_position
 	assert(controller.set_distance(primary, 8.0))
@@ -617,17 +620,6 @@ func _test_size_and_distance(owner: Owner, controller: ScreenPlacementController
 	assert((primary.global_position - viewer).normalized().distance_to(direction) < 0.001)
 	assert((secondary.global_position - primary.global_position).distance_to(between) < 0.001)
 	assert(owner.workspace_stability.reset_target() == 8.0, "A reset goes back to the typed distance")
-	# With it off, only the main screen moves; the others leave its grid.
-	owner.settings.move_screens_together = false
-	var others := screens.map(func(s): return s.global_transform)
-	assert(controller.set_distance(primary, 6.0) and is_equal_approx(controller.distance(primary), 6.0))
-	for i in screens.size(): assert(screens[i].global_transform == others[i] and not screens[i].on_surface())
-	controller.reshape()
-	for i in screens.size(): assert(screens[i].global_transform == others[i], "They stay when the grid is laid out again")
-	# Locked screens can't be moved themselves, so they still go with it.
-	owner.settings.secondary_screens_locked = true
-	assert(controller.set_distance(primary, 8.0) and screens[0].global_transform != others[0])
-	owner.settings.secondary_screens_locked = false
 	_test_click_or_drag(owner, controller)
 	# Of another screen: it alone, off the grid.
 	var stays := primary.global_position

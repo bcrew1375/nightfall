@@ -449,22 +449,6 @@ func _init():
 	assert(is_equal_approx(strip._screen.mesh_size.x, 7.0) and owner.placement_grid.away == 6.5)
 	strip.update(strip._screen,surface,margin,true)
 	assert(strip.popup == "placement" and strip._place_label(0) == "Size: 7.0 m", "The menu stays open with the new value")
-	# Move Together: offered once there is another screen, and stays open.
-	var label := func() -> String:
-		strip.popup = "sources"
-		strip.update(strip._screen, surface, margin, true)
-		for item in strip._items: if item.action == &"place:together": return item.title
-		return ""
-	var had: Array = owner.screens
-	owner.screens = [strip._screen]
-	assert(label.call() == "", "One screen has nothing to move with")
-	owner.screens = [strip._screen, previous_screen]
-	assert(label.call() == "Move Together: On", "On until turned off")
-	strip.invoke(&"place:together")
-	assert(not owner.settings.move_screens_together and strip.popup == "sources" and label.call() == "Move Together: Off")
-	owner.settings.secondary_screens_locked = true
-	assert(label.call() == "", "Lock Screen decides it")
-	owner.screens = had
 	previous_screen.free()
 	owner.primary_screen.free()
 	replacement_viewport.free()

@@ -373,7 +373,7 @@ with Save/Remove, until named presets come back.
   moved, while the native renderer recomputes the primary's every frame:
   leaning back dropped the screen below its own glow.
 
-### Dragging follows the pointer, and Move Together (2026-12-28)
+### Dragging follows the pointer (2026-12-28)
 
 Feedback: screens felt weighed down when dragged, and the primary couldn't be
 moved without the others.
@@ -394,8 +394,7 @@ moved without the others.
   the user's to set.)
 - **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
   hand, twist included, and it stays at the angle it is left. It moves
-  alone, whatever Move Together says, and leaves the grid until it is dragged
-  with the trigger. With Grid Mode on, the primary takes the screens on the grid
+  alone and leaves the grid until it is dragged with the trigger. With Grid Mode on, the primary takes the screens on the grid
   along instead, turning with it as one piece; ones off the grid stay where they
   are. That press is no right-click.
   In a 3D room that holds the screen, the grip does nothing on the bar. Nor does
@@ -416,10 +415,9 @@ moved without the others.
   part counted, so three simulated sweeps brought a screen from 10 m to 8.9 m.
 - **Steadiness:** the hand is smoothed (One Euro), as its tremor is magnified by
   the distance.
-- **Move Together** (+ Add menu): on, the primary carries the arrangement as
-  before. Off, it moves alone and the others leave the grid, where they are,
-  until each is dragged again. Lock Screen always carries them. A click on the
-  bar without moving changes nothing.
+- **The primary carries the others** when it is dragged with the trigger, as
+  before. A Move Together switch (+ Add menu) could turn that off for a day; the
+  grip made it unnecessary. A click on the bar without moving changes nothing.
 - **Reach:** a screen can be dragged or set up to 10 m away. One slid along the
   grid can be up to 20 m away: beside a 14 m screen at 10 m, its middle is about
   15 m off.

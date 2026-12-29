@@ -417,11 +417,7 @@ func set_distance(screen: VRScreen, metres: float) -> bool:
 	var wanted := clampf(metres, ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 	var move := offset.normalized() * wanted - offset
 	if screen == main.primary_screen:
-		if carries_all():
-			for other in main.screens: other.global_position += move
-		else:
-			free_others()
-			screen.global_position += move
+		for other in main.screens: other.global_position += move
 		primary_released()
 		if main.workspace_stability: main.workspace_stability.chosen_distance = wanted
 	else:
@@ -430,19 +426,6 @@ func set_distance(screen: VRScreen, metres: float) -> bool:
 	for other in main.screens: other.apply_curvature() # Some curves follow the distance.
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
 	return true
-
-## Whether moving the primary takes the other screens along. Locked screens
-## can't be moved themselves, so they always go with it.
-func carries_all() -> bool:
-	return main.settings.move_screens_together or main.settings.secondary_screens_locked
-
-## The primary is about to move alone. The grid is laid out from it, so the
-## others come off the grid and stay where they are until dragged again.
-func free_others() -> void:
-	for screen in main.screens:
-		if screen == main.primary_screen: continue
-		_free(screen)
-		screen.apply_curvature()
 
 ## The user took hold of `screen` with the grip: it leaves the grid until it is
 ## dragged with the trigger again. The primary never does: the grid is laid out
