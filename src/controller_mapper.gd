@@ -282,8 +282,7 @@ func _deactivate():
 	_prev_ly = 0
 	_prev_rx = 0
 	_prev_ry = 0
-	# Free its place, so a physical pad used next can be the host's first.
-	main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
+	main.input_handler.set_aside_quest_pad()
 	active = false
 	_log("[CTRL] Deactivated")
 	if main.is_xr_active:
@@ -327,7 +326,7 @@ func _deactivate_silent():
 	_prev_rx = 0
 	_prev_ry = 0
 	if not is_gamepad_mode():
-		main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
+		main.input_handler.set_aside_quest_pad()
 	elif main.is_streaming:
 		main.input_handler.neutral_pad_state(GamepadSlots.QUEST_PAD)
 
