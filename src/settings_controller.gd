@@ -3318,8 +3318,7 @@ func toggle_grid_mode():
 	main.settings.grid_mode_enabled = not main.settings.grid_mode_enabled
 	main.placement_grid.reshape()
 	main.state_manager.save_state()
-	if main._ui_grid_mode_btn:
-		main.ui_controller.update_option_btn(main._ui_grid_mode_btn, "On" if main.settings.grid_mode_enabled else "Off")
+	main.ui_controller.update_monitor_tab() # Grid Curve goes on and off with it.
 
 func toggle_screen_lock() -> void:
 	main.settings.secondary_screens_locked = not main.settings.secondary_screens_locked
