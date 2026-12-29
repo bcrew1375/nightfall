@@ -206,7 +206,9 @@ func _build_drag_art() -> void:
 	_drag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drag_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_drag_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_drag_label.clip_text = true
+	# Never clip here: GLES flips the clip rectangle in a layer's viewport, which hid
+	# this text on the headset. The ellipsis alone keeps a long title inside.
+	_drag_label.clip_text = false
 	_drag_label.add_theme_font_size_override("font_size", 40)
 	_drag_label.add_theme_color_override("font_color", Color.WHITE)
 	panel.add_child(_drag_label)
@@ -244,11 +246,12 @@ func _show_drag_arrows(title: String, stick: Array) -> void:
 	_drag_arrows.position = Vector2(panel.get_center().x - (room + width) * 0.5, panel.get_center().y - DRAG_ARROWS.y * 0.5)
 
 ## The pointer while a tab is dragged: the dot at `point`, the tab's label
-## below it, facing the viewer. Shown even where the ray hits nothing.
+## below it. It faces the viewer, or is turned by `angle` (a Basis) unless that
+## shows its back. Shown even where the ray hits nothing.
 ## The cursor target is resized for the drag. Under GLES that rebuilds the
 ## layer's swapchain, so it happens only when a drag starts and ends
 ## (end_drag()), never per frame.
-func show_drag(point: Vector3, camera_position: Vector3, title: String, stick: Array = []) -> bool:
+func show_drag(point: Vector3, camera_position: Vector3, title: String, stick: Array = [], angle: Variant = null) -> bool:
 	if not cursor_layer or not _drag_root: return false
 	if _rest_size == Vector2i.ZERO:
 		_rest_size = cursor_viewport.size
@@ -263,7 +266,10 @@ func show_drag(point: Vector3, camera_position: Vector3, title: String, stick: A
 	var metres_per_px := distance * DRAG_DOT_ANGLE / DRAG_DOT_PX
 	cursor_layer.set_quad_size(Vector2(DRAG_SIZE) * metres_per_px)
 	var facing := to_camera.normalized() if to_camera.length() > 0.001 else Vector3.BACK
-	_place_primary(point + facing * 0.002, facing)
+	if angle is Basis and angle.z.dot(facing) > 0.0:
+		cursor_layer.global_transform = Transform3D(angle, point + angle.z * 0.002)
+	else:
+		_place_primary(point + facing * 0.002, facing)
 	# The dot sits above the layer's centre; put the dot, not the centre, on the point.
 	var dot_above_centre := (DRAG_SIZE.y * 0.5 - DRAG_DOT_PX * 0.5) * metres_per_px
 	cursor_layer.global_position -= cursor_layer.global_transform.basis.y.normalized() * dot_above_centre

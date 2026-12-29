@@ -104,6 +104,17 @@ func tab_drag_point() -> Vector3:
 		return main.grabbed_node.grab_bar.global_position
 	return _tab_drag_point
 
+## How the label is turned: a held screen's lies along it, also where it curves.
+## Null for a tab, whose label faces the viewer.
+func tab_drag_angle() -> Variant:
+	var screen: VRScreen = null
+	if _corner_dragged(): screen = main.grabbed_corner_screen
+	elif _screen_dragged(): screen = main.grabbed_node
+	if screen == null: return null
+	var front := -screen.get_cylinder_normal_at(tab_drag_point()).normalized()
+	var right := screen.global_basis.y.cross(front).normalized()
+	return Basis(right, front.cross(right), front)
+
 func _corner_dragged() -> bool:
 	return main.grabbed_corner_idx >= 0 and is_instance_valid(main.grabbed_corner_screen)
 

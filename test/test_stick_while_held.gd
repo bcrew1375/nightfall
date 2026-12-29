@@ -74,7 +74,8 @@ func _run() -> void:
 	await _test_who()
 	await _test_corner()
 	_test_scroll()
-	_test_label()
+	await _test_label()
+	await _test_angle()
 	owner.free()
 	print("All stick while held tests passed")
 	quit()
@@ -231,4 +232,53 @@ func _test_label() -> void:
 	assert(panel.encloses(pointers._drag_arrows.get_rect()))
 	pointers.show_drag(Vector3(0, 1, -2), Vector3.UP, "A tab")
 	assert(not pointers._drag_arrows.visible)
+	# GLES flips clip rectangles in a layer's viewport: clipped text was invisible on the headset.
+	for node: Control in pointers._drag_root.find_children("*", "Control", true, false):
+		assert(not node.clip_contents and not (node is Label and node.clip_text), "%s is not clipped" % node.name)
+	pointers.show_drag(Vector3(0, 1, -2), Vector3.UP, "A very long tab title ".repeat(8), [true, true])
+	await process_frame
+	assert(pointers._drag_label.get_parent().get_rect().is_equal_approx(panel), "A long title doesn't widen the label")
+	pointers.cursor_viewport.free()
+
+## A held screen's label lies along it, however it is turned; a tab's faces the viewer.
+func _test_angle() -> void:
+	var pointers := CompositionPointerLayers.new()
+	pointers.cursor_viewport = SubViewport.new()
+	root.add_child(pointers.cursor_viewport)
+	pointers.cursor_layer = OpenXRCompositionLayerQuad.new()
+	owner.add_child(pointers.cursor_layer)
+	pointers._build_drag_art()
+	var layer: Node3D = pointers.cursor_layer
+	var viewer := Vector3.ZERO
+	assert(hands.tab_drag_angle() == null)
+	await _place()
+	var screen: VRScreen = owner.screens[1]
+	owner.grabbed_node = screen
+	screen.global_basis = screen.global_basis * Basis.from_euler(Vector3(0.3, 0.4, 0.2))
+	var point: Vector3 = hands.tab_drag_point()
+	assert(pointers.show_drag(point, viewer, "x", [], hands.tab_drag_angle()))
+	assert(layer.global_basis.orthonormalized().is_equal_approx(screen.global_basis.orthonormalized()), "Parallel to the screen")
+	var above: float = (CompositionPointerLayers.DRAG_SIZE.y - CompositionPointerLayers.DRAG_DOT_PX) * 0.5 \
+		* layer.get_quad_size().x / CompositionPointerLayers.DRAG_SIZE.x
+	assert((layer.global_position + layer.global_basis.y.normalized() * above).distance_to(point) < 0.003, "The dot stays on the bar")
+	# From behind it would not be seen: it faces the viewer instead.
+	var behind := point - screen.global_basis.z.normalized() * 2.0
+	pointers.show_drag(point, behind, "x", [], hands.tab_drag_angle())
+	assert(layer.global_basis.z.normalized().dot((behind - point).normalized()) > 0.99)
+	owner.grabbed_node = null
+	# On a sphere a corner's label follows the curve there.
+	await _place()
+	screen.curvature = 2
+	screen.surface = ScreenPlacementGrid.Shape.SPHERE
+	screen.placement_radius = 7.0
+	screen.surface_on_cap = true
+	assert(screen.on_sphere())
+	owner.grabbed_corner_screen = screen
+	owner.grabbed_corner_idx = 1
+	var angle: Basis = hands.tab_drag_angle()
+	var centre := screen.to_global(Vector3(0, 0, screen.sphere_r()))
+	assert(angle.is_equal_approx(angle.orthonormalized()) and angle.determinant() > 0.0)
+	assert(angle.z.dot((centre - hands.tab_drag_point()).normalized()) > 0.999)
+	owner.grabbed_corner_idx = -1
+	owner.grabbed_corner_screen = null
 	pointers.cursor_viewport.free()
