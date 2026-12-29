@@ -15,6 +15,9 @@ app shortcuts to that hand. PCVR games use their own bindings.
   alone, with your hand, and it stays at the angle you leave it. With Grid Mode
   on, the main screen takes the screens on the grid with it. With hand
   tracking, pinch the bar with the middle finger instead of the index finger.
+- A second grab bar sits between a screen and the controls that open above it. It
+  does the same as the one below, for when another screen covers that one. It is
+  hidden while a menu is open there.
 - Right thumbstick Y scrolls. Optional **Grip Scroll** replaces right-click
   with grip-drag scrolling; controller mapping must be off. It is off by default.
 - B toggles the menu and A toggles the keyboard with the default primary hand.

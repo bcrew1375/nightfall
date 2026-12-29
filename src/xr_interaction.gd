@@ -55,7 +55,9 @@ func tab_drag_title() -> String:
 
 func tab_drag_point() -> Vector3:
 	if _corner_dragged(): return main.grabbed_corner_screen.corner_handles[main.grabbed_corner_idx].global_position
-	if _screen_dragged(): return main.grabbed_node.grab_bar.global_position
+	if _screen_dragged():
+		return main.screen_sources.menu_for_screen(main.grabbed_node).bar_position() if _held_by_top_bar \
+			else main.grabbed_node.grab_bar.global_position
 	return _tab_drag_point
 
 func _corner_dragged() -> bool:
@@ -562,7 +564,7 @@ func handle_pointer_interaction():
 		# one during a drag is a right-click, wherever the pointer goes next.
 		_grip_claimed = main.grabbed_node != null or main.grabbed_corner_idx >= 0 or shortcut_target.role == &"grab_bar"
 		if shortcut_target.role == &"grab_bar" and can_grip_bar(shortcut_target.screen) and not raw_clicking and not pad_blocking and not tp_blocking:
-			_grab_screen(shortcut_target.node, active_raycast)
+			_grab_screen(shortcut_target, active_raycast)
 			_screen_grab.free = true
 			if main.grabbed_node == main.primary_screen:
 				main.grab_start_primary_transform = main.primary_screen.global_transform
@@ -812,7 +814,9 @@ func handle_pointer_interaction():
 		if main.virtual_keyboard and main.virtual_keyboard.visible and t.role == &"panel" and parent == main.virtual_keyboard.mesh_instance:
 			pointer_on_ui = true
 
-		if t.role == &"grab_bar" and parent != main.grabbed_bar:
+		if t.role == &"grab_bar" and t.action == ScreenTabStrip.BAR_ACTION:
+			main.screen_sources.menu_for_screen(t.screen).set_hover(t.action)
+		elif t.role == &"grab_bar" and parent != main.grabbed_bar:
 			_set_grab_bar_color(parent, _bar_base_color(parent.get_parent()), 0.15)
 
 		is_now_clicking = false if scrolling else _is_now_clicking()
@@ -1034,7 +1038,7 @@ func handle_pointer_interaction():
 
 		elif t.role == &"grab_bar":
 			if is_now_clicking and not main.grabbed_node and main.grabbed_corner_idx < 0 and not mid_content_drag:
-				_grab_screen(parent, active_raycast)
+				_grab_screen(t, active_raycast)
 				if main.grabbed_node == main.primary_screen:
 					main.grab_start_primary_transform = main.primary_screen.global_transform
 					for other in main.screens:
@@ -1179,12 +1183,14 @@ func _reveal_contextual_screen_controls() -> void:
 		return
 	if main.grabbed_node is VRScreen:
 		main.screen_shortcuts.reveal_controls(main.grabbed_node)
+		# The bar in hand is part of the controls above the screen.
+		if _held_by_top_bar: main.screen_shortcuts.reveal_browser(main.grabbed_node)
 		return
 	var raycast := get_active_raycast()
 	if not raycast or not raycast.is_colliding():
 		return
 	var target := PointerTarget.resolve(raycast.get_collider())
-	if target.role == &"screen_tab":
+	if target.role == &"screen_tab" or target.action == ScreenTabStrip.BAR_ACTION:
 		main.screen_shortcuts.hover_browser(target.screen)
 	elif target.role in [&"grab_bar", &"corner", &"screen_shortcut"]:
 		main.screen_shortcuts.hover_controls(target.screen)
@@ -1388,9 +1394,14 @@ func can_grip_bar(screen: VRScreen) -> bool:
 var _grab_start_arranged := Transform3D.IDENTITY
 var _grab_start_own_turn := Quaternion.IDENTITY
 
-## Takes hold of the screen `bar` belongs to, where the pointer meets the bar.
-func _grab_screen(bar: Node3D, active_raycast: RayCast3D) -> void:
-	main.grabbed_node = bar.get_parent()
+## The held screen was taken by the bar above it.
+var _held_by_top_bar := false
+
+## Takes hold of the pointed-at bar's screen, where the pointer meets the bar.
+func _grab_screen(target: Dictionary, active_raycast: RayCast3D) -> void:
+	var bar: MeshInstance3D = target.screen.grab_bar
+	_held_by_top_bar = target.action == ScreenTabStrip.BAR_ACTION
+	main.grabbed_node = target.screen
 	main.grabbed_bar = bar
 	var grab_point = active_raycast.get_collision_point()
 	main.grab_distance = (grab_point - active_raycast.global_position).length()

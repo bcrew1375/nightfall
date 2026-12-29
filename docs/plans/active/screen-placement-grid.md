@@ -408,6 +408,12 @@ moved without the others.
   In a 3D room that holds the screen, the grip does nothing on the bar. Nor does
   it with Lock Screens on and Grid Mode off: locked screens only move along with
   the primary, so taking that away alone would leave them behind.
+- **Second bar:** a screen placed close above another has its bar covered by it, or
+  by the controls that open above that one. `ScreenTabStrip` has another in the gap
+  under its own controls, which were raised by 0.0185 of the width to fit it. Its
+  hit area has the same `grab_bar` role, so both bars take the same path. It
+  stops 0.006 of the width above the picture, so that aiming a little over a
+  window's title bar doesn't drag the screen. Not yet tried in the headset.
 - **Own turn:** `VRScreen.own_turn` is what the grip turned a screen by, on top of
   the angle it is arranged at. Dragging the group, left ☰ and Meta go by
   the arranged angle of the primary, or one twisted by hand would swing the
