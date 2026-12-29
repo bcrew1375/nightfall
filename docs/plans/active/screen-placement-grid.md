@@ -194,7 +194,9 @@ be one surface, so screens just line up next to each other.
   equator, and the anchor frame accounts for that.
 - **Changing shape or grid mode** lays every grid screen onto the new surface
   where it is, also one the grip or a typed distance had taken off it. A screen
-  that was never on it, such as a browser that didn't fit, stays free.
+  that was never on it, such as a browser that didn't fit, stays free. Turning
+  Grid Mode off and on again leaves every screen where it was. (Rows above and
+  below used to come back nearer the middle each time.)
 
 Validation (2026-11-17): new tests cover the following, and the full GDScript
 suite passes:

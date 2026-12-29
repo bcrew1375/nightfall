@@ -110,6 +110,20 @@ static func band(y: float, height: float, radius: float, straight: float) -> Dic
 	var bottom := cap_lat(y - height * 0.5, side, radius, straight)
 	return {"on_cap": true, "lat": (top + bottom) * 0.5, "half": maxf((top - bottom) * 0.5, 0.0001)}
 
+## The grid height of a screen of nominal height `height` whose band has its middle
+## at latitude `lat`: band() backwards. Rows get less latitude further out, so
+## the middle of its latitudes is nearer the equator than that of its height.
+static func band_centre_y(lat: float, height: float, radius: float, straight: float) -> float:
+	var side := side_of(lat)
+	var middle := cap_y(lat, side, radius, straight)
+	var low := absf(middle)
+	var high := low + height * 0.5
+	for i in range(30):
+		var y := (low + high) * 0.5
+		if band(side * y, height, radius, straight).lat * side < lat * side: low = y
+		else: high = y
+	return side * (low + high) * 0.5
+
 ## The pose of a screen whose band is given: its frame at the patch middle,
 ## facing the sphere centre (which lies at local (0, 0, sphere radius)).
 static func band_transform(x: float, y: float, info: Dictionary, radius: float, straight: float) -> Transform3D:

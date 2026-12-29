@@ -99,6 +99,18 @@ func screen_centre(screen: VRScreen) -> Vector3:
 	centre.z = 0.0
 	return centre
 
+## The surface coordinates for a screen that isn't on the surface, where it is. For
+## one that was, its node is at its patch's middle latitude, as in screen_centre():
+## taken as its middle height, it came back lower each time the grid was turned on.
+func _centre_from_pose(screen: VRScreen) -> Vector3:
+	var local := anchor().affine_inverse() * screen.global_position
+	var centre := to_grid(local)
+	var r := radius()
+	if screen.has_meta(&"placement_grid_owned") and not ScreenPlacementGrid.in_straight(centre.y, straight()):
+		var offset := local - Vector3(0, 0, r)
+		centre.y = ScreenPlacementGrid.band_centre_y(asin(clampf(offset.y / maxf(offset.length(), 0.001), -1.0, 1.0)), screen.mesh_size.y, r, straight())
+	return centre
+
 ## The lattice runs through the primary's corners, with a whole number of steps
 ## across its width and height, so all four corners lie on grid points.
 func lattice() -> Dictionary:
@@ -353,7 +365,7 @@ func adhere(screen: VRScreen) -> void:
 	if not ScreenPlacementGrid.single_surface(current):
 		if screen.on_surface(): _leave_surface(screen)
 		return
-	_place(screen, screen_centre(screen) if screen.surface == current else to_grid(anchor().affine_inverse() * screen.global_position), current, r)
+	_place(screen, screen_centre(screen) if screen.surface == current else _centre_from_pose(screen), current, r)
 
 ## The grid shape or grid mode changed: move every grid screen onto the new surface.
 func reshape() -> void:
