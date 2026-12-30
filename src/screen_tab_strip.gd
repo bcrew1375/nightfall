@@ -7,7 +7,9 @@ const TOP_MARGIN_RATIO := 0.135 + RAISE
 ## How far everything here is lifted, to leave room for a second grab bar between
 ## it and the picture. The other rectangles in this file are without it.
 const RAISE := 0.0185
-const BAR_RECT := Rect2(-ScreenShortcutBar.BAR_WIDTH_RATIO * 0.5, -0.01525 - ScreenShortcutBar.BAR_HEIGHT_RATIO * 0.5,
+## How far the middle of the bar is above the picture, in screen widths.
+const BAR_ABOVE := 0.01525
+const BAR_RECT := Rect2(-ScreenShortcutBar.BAR_WIDTH_RATIO * 0.5, -BAR_ABOVE - ScreenShortcutBar.BAR_HEIGHT_RATIO * 0.5,
 	ScreenShortcutBar.BAR_WIDTH_RATIO, ScreenShortcutBar.BAR_HEIGHT_RATIO)
 ## Just above the picture nothing takes hold of the screen: a pointer a little
 ## over a window's title bar would drag it.

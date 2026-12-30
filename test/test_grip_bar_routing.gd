@@ -288,7 +288,8 @@ func _test_loose_stays() -> void:
 	loose.create_corner_handles()
 	owner.screens.append(loose)
 	owner.settings.grid_mode_enabled = true
-	for shape in ScreenPlacementGrid.Shape.values():
+	# For Around You: test_attached_screens.gd.
+	for shape in ScreenPlacementGrid.Shape.AROUND:
 		owner.settings.placement_grid_shape = shape
 		var results := []
 		for turned in [false, true]:

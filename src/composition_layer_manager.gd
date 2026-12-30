@@ -1318,7 +1318,7 @@ func _update_cylinder_params_for(s: VRScreen):
 		radius = view_dist * 2.0
 	# On a grid surface, a Curved screen takes the surface's radius and a
 	# Slight Curve panel its own (VRScreen.get_cylinder_radius()); Flat stays flat.
-	if s.placement_radius > 0.0 and s.curvature > 0:
+	if s.curvature > 0 and (s.placement_radius > 0.0 or main.settings.snaps_around()):
 		radius = s.get_cylinder_radius()
 	var screen_forward = -s.global_transform.basis.z
 	var central_angle = s.mesh_size.x / radius

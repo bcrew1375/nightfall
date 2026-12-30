@@ -404,7 +404,8 @@ func _test_own_turns() -> void:
 ## when nothing was turned.
 func _test_loose_beside_grid() -> void:
 	var eyes := Vector3(0, 1.2, 0)
-	for shape in ScreenPlacementGrid.Shape.values():
+	# Around You has no surface to be on, nor slots.
+	for shape in ScreenPlacementGrid.Shape.AROUND:
 		for button in ["straighten", "recentre", "bring back"]:
 			var results := []
 			for twist in [Basis(), Basis(Vector3.UP, 0.6) * Basis(Vector3.RIGHT, 0.1)]:

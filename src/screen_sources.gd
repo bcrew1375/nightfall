@@ -327,6 +327,7 @@ func close_monitor_screen(screen: VRScreen) -> bool:
 		return true
 	if keep_browser and not provider.resume_from_tab(): return false
 	var index := _virtual_index(screen)
+	if main.get("state_manager") is StateManager: main.state_manager.forget_placement(String(screen.monitor_id))
 	if keep_monitor or keep_browser: screen.content_tabs.remove(closed_tab.id)
 	if plan.removed_virtual and index >= 0:
 		if _virtual_sizes_host != main.get("current_host_id"):
@@ -1161,7 +1162,8 @@ func _drop_cell(point: Vector3, exclude: VRScreen = null) -> Vector2i:
 
 ## Where a screen dropped at `point` goes: {"centre": surface coordinates}
 ## on a cylinder or sphere grid (the pointer ray from `from` laid on the
-## surface's fine lattice), {"cell": slot} on the Original grid; empty if none.
+## surface's fine lattice), {"cell": slot} on the Original grid, {"pose": transform}
+## Around You; empty if none.
 func _drop_spot(point: Vector3, from: Vector3, size: Vector2, exclude: VRScreen = null) -> Dictionary:
 	var grid = main.get("placement_grid")
 	if grid != null and ScreenPlacementGrid.single_surface(grid.shape()):
@@ -1169,6 +1171,9 @@ func _drop_spot(point: Vector3, from: Vector3, size: Vector2, exclude: VRScreen 
 			from = main.xr_camera.global_position if is_instance_valid(main.xr_camera) else Vector3.ZERO
 		var centre = grid.drop_centre(from, point, size, exclude)
 		return {} if centre == null else {"centre": centre}
+	if grid != null and main.settings.snaps_around():
+		var model: VRScreen = main.primary_screen if exclude == null else exclude
+		return {"pose": grid.pose_around(grid.pointed_around(from, point), size * model.framed_size() / model.mesh_size, model.curvature, exclude)}
 	var cell := _drop_cell(point, exclude)
 	return {} if cell == Vector2i(-1, -1) else {"cell": cell}
 
@@ -1181,6 +1186,7 @@ func drop_preview(source: VRScreen, id: StringName, point: Vector3, from: Vector
 	var spot := _drop_spot(point, from, model.mesh_size, source if single else null)
 	if spot.is_empty(): return {}
 	if spot.has("centre"): return main.placement_grid.surface_preview(spot.centre, model.mesh_size, model.curvature)
+	if spot.has("pose"): return main.placement_grid.preview(spot.pose, model.mesh_size, model.curvature)
 	var anchor: Vector2i = main.primary_screen.grid_pos
 	if anchor == Vector2i(-1, -1): anchor = Vector2i(3, 1)
 	return main.placement_grid.preview(main.grid_cell_transform(spot.cell.x, spot.cell.y, anchor.x, anchor.y), model.mesh_size, model.curvature)
@@ -1196,6 +1202,11 @@ func _place_dropped_screen(screen: VRScreen, spot: Dictionary) -> void:
 	if spot.has("centre"):
 		main.placement_grid.place_dropped(screen, spot.centre)
 		screen.grid_mode = true
+	elif spot.has("pose"):
+		screen.global_transform = spot.pose
+		screen.own_turn = Quaternion.IDENTITY
+		main.placement_grid.adhere(screen)
+		screen.apply_curvature()
 	else:
 		var cell: Vector2i = spot.cell
 		var anchor: Vector2i = main.primary_screen.grid_pos
@@ -1204,7 +1215,7 @@ func _place_dropped_screen(screen: VRScreen, spot: Dictionary) -> void:
 		if main.get("placement_grid") != null: main.placement_grid.adhere(screen)
 		screen.grid_mode = true
 		screen.grid_pos = cell
-		if not main.settings.grid_mode_enabled and main.state_manager.has_method("keep_in_reach"): main.state_manager.keep_in_reach(screen)
+		if not main.settings.lays_out_grid() and main.state_manager.has_method("keep_in_reach"): main.state_manager.keep_in_reach(screen)
 	# The controls layer (tab strip, toolbar) is placed from the cylinder centre cached by
 	# update_cylinder_params(), not from the screen's transform: without this it stayed where
 	# the screen was created until the screen was next grabbed.
@@ -1430,6 +1441,7 @@ func placement_preview(point: Vector3, from: Vector3) -> Dictionary:
 	var spot := _drop_spot(point, from, size)
 	if spot.is_empty(): return {}
 	if spot.has("centre"): return main.placement_grid.surface_preview(spot.centre, size)
+	if spot.has("pose"): return main.placement_grid.preview(spot.pose, size, main.primary_screen.curvature)
 	var anchor: Vector2i = main.primary_screen.grid_pos
 	if anchor == Vector2i(-1, -1): anchor = Vector2i(3, 1)
 	return main.placement_grid.preview(main.grid_cell_transform(spot.cell.x, spot.cell.y, anchor.x, anchor.y), size, main.primary_screen.curvature)
@@ -1460,13 +1472,14 @@ func commit_screen_placement(point: Vector3, from: Vector3) -> bool:
 	return true
 
 ## A monitor screen just appeared: put it where its placement was clicked.
-func claim_pending_placement(screen: VRScreen, monitor) -> void:
+func claim_pending_placement(screen: VRScreen, monitor) -> bool:
 	var virtual: bool = monitor.hint.get("virtual", false)
 	for entry in _pending_placements:
 		if (virtual and entry.kind == &"virtual") or (not virtual and entry.kind == &"physical" and entry.id == monitor.id):
 			_pending_placements.erase(entry)
 			_place_new_screen(screen, entry)
-			return
+			return true
+	return false
 
 func _place_new_screen(screen: VRScreen, entry: Dictionary) -> void:
 	var pixels: Vector2i = entry.pixels

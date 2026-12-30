@@ -12,7 +12,8 @@ app shortcuts to that hand. PCVR games use their own bindings.
   menu with Select All, Copy, Cut and Paste where applicable.
 - Dragging a screen's grab bar with the trigger moves the screen around you,
   always facing you. Dragging it with the grip moves and turns that screen
-  alone, with your hand, and it stays at the angle you leave it. With Grid Mode
+  alone, with your hand, and it stays at the angle you leave it. Either way it
+  stays as far away, unless you push or pull your hand. With Grid Mode
   on, the main screen takes the screens on the grid with it. With hand
   tracking, pinch the bar with the middle finger instead of the index finger.
 - Drag a corner handle with the trigger or the grip to resize a screen.
@@ -26,10 +27,24 @@ app shortcuts to that hand. PCVR games use their own bindings.
   They are measured from where you last recentred (the Meta button, or holding
   left ☰), so leaning or walking about doesn't change them. Pin takes that point
   along with you. No screen goes further than 10 m from it.
+- With Grid Shape set to **Around You** (Grid Mode on), every screen has its own
+  distance and size, and resizing or moving one never moves the others; only the
+  main screen, when you drag it, takes along those attached to it: edge to edge with it,
+  or with another one that is. One with a gap, or last moved with the grip, stays put. Drag another screen near one and
+  it goes right beside, above or below it, and as far away if it nearly was. Drag it further to let go. The grip moves it without lining up. Screens
+  about level with you stand upright, like a wall around you; further up or down they
+  tip towards you. Above or below a large screen that leaves a gap in the middle, so
+  that the corners don't cover it.
+- Your screens are where you left them the next time you connect to the same PC. A
+  monitor you close is forgotten: added again, it starts at a free place. **Bring Into
+  View** (Screens tab) moves the screens that are behind you to where you can see them.
 - Where two screens overlap, the nearer one is in front. If they are within half a
   metre of each other, it is the main screen, then the others from left to right
   as on your desktop, then browser windows. The pointer takes the one in front, and
-  a grab bar can't be used where its edge of the screen is covered.
+  a grab bar can't be used where its edge of the screen is covered. A screen that is
+  covered until none of its grab bars can be reached comes in front, so one behind
+  the main screen can always be got out. The main screen itself doesn't, nor does one
+  that would only hide the screen over it: move that one away instead.
 - A second grab bar sits between a screen and the controls that open above it. It
   does the same as the one below, for when another screen covers that one. It is
   hidden while a menu is open there.
@@ -50,8 +65,8 @@ app shortcuts to that hand. PCVR games use their own bindings.
   Resizing keeps a screen's distance, and the opposite corner where you see it.
   How near and far also depends on its size: a 16:9 screen is always between a
   quarter of and four times as wide as it is far away.
-  Dragging the main screen with the trigger carries the others along. Browser
-  controls appear above browser content when you point at that area.
+  Dragging the main screen with the trigger carries the others along (in Around You,
+  those attached to it). Browser controls appear above browser content when you point at that area.
 
 Text selection by dragging is limited by the browser's touch behavior. For
 editable fields, Select All and keyboard shortcuts are the most reliable path.

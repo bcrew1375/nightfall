@@ -1922,6 +1922,8 @@ func _cell_transform_from_screens(gx: int, gy: int, anchor_gx: int, anchor_gy: i
 # surface, and the caller's adhere() lays the screen on it.
 func grid_cell_transform(gx: int, gy: int, anchor_gx: int, anchor_gy: int) -> Transform3D:
 	if placement_grid == null: placement_grid = ScreenPlacementController.new(self)
+	if settings.snaps_around():
+		return placement_grid.slot_around((gx - anchor_gx) / float(MonitorGrid.SPAN), (anchor_gy - gy) / float(MonitorGrid.SPAN))
 	if not ScreenPlacementGrid.single_surface(placement_grid.shape()):
 		var n = absi((gx - anchor_gx) / MonitorGrid.SPAN)
 		return _cell_transform_from_screens(gx, gy, anchor_gx, anchor_gy, _grid_screen_transforms(n))
@@ -2037,8 +2039,9 @@ func add_screen(monitor_id: StringName, real_x_hint: float = INF, with_stereo: b
 			var rotated_near_offset = s.global_transform.basis * near_offset
 			s.global_position = anchor - rotated_near_offset
 			_face_camera(s, cam_pos, false)
+		if settings.snaps_around(): placement_grid.place_around(s, s.global_position)
 		# Beside a wide one far away that may be out of reach.
-		if state_manager and not settings.grid_mode_enabled: state_manager.keep_in_reach(s)
+		if state_manager and not settings.lays_out_grid(): state_manager.keep_in_reach(s)
 	screen_manager.create_corner_handles_for(s)
 	screen_shortcuts.setup_screen(s)
 	screen_manager.create_bezel_for(s)

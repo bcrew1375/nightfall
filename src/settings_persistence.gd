@@ -167,7 +167,7 @@ static func read_app(
 		"screen", "grid_mode_enabled", AppSettings.DEFAULT_GRID_MODE_ENABLED)
 	settings.performance_overlay_enabled = config.get_value(
 		"diagnostics", "performance_overlay", AppSettings.DEFAULT_PERFORMANCE_OVERLAY_ENABLED)
-	settings.placement_grid_shape = clampi(int(config.get_value("screen", "placement_grid_shape", 1)), 0, 2)
+	settings.placement_grid_shape = clampi(int(config.get_value("screen", "placement_grid_shape", 1)), 0, ScreenPlacementGrid.LABELS.size() - 1)
 	var spacing := float(config.get_value("screen", "placement_grid_spacing", 0.1))
 	settings.placement_grid_spacing = spacing if spacing in [0.05, 0.1, 0.2] else 0.1
 	settings.placement_grid_curve = clampi(int(config.get_value("screen", "placement_grid_curve", 0)), 0, 100)

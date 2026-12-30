@@ -174,6 +174,12 @@ func lat_scale() -> float:
 func on_surface() -> bool:
 	return surface != ScreenPlacementGrid.Shape.ORIGINAL and placement_radius > 0.0
 
+## Its size with the frame drawn around the picture.
+func framed_size() -> Vector2:
+	var pixels := comp_render_size()
+	if not main.settings.bezel_enabled or pixels.x <= 0 or pixels.y <= 0: return mesh_size
+	return mesh_size * (Vector2.ONE + Vector2.ONE * 2.0 * CompositionLayerManager.BEZEL_PX / Vector2(pixels))
+
 func is_flat() -> bool:
 	return curvature == 0
 var grid_mode: bool = true
@@ -334,6 +340,7 @@ func setup(p_main: Node3D, p_monitor_id: StringName = &"m0") -> void:
 func get_cylinder_radius() -> float:
 	if on_surface() and curvature > 0: return ScreenPlacementGrid.panel_radius(curvature, placement_radius)
 	if placement_radius > 0.0 and curvature > 0: return placement_radius
+	if curvature > 0 and main.settings.snaps_around(): return ScreenSnap.bend_radius(curvature, global_position.distance_to(WorkspaceStability.centre_of(main).origin))
 	if main.comp and main.comp.in_use:
 		var cam_to_screen = global_position - main.xr_camera.global_position
 		# Same clamp as the composition cylinder it has to match.
@@ -761,7 +768,7 @@ var _corner_viewer := Vector3.ZERO
 var _corner_extra := 0.0
 
 func _goes_round_viewer() -> bool:
-	return not on_surface() and not room_held and not main.settings.grid_mode_enabled and is_instance_valid(main.xr_camera)
+	return not on_surface() and not room_held and not main.settings.lays_out_grid() and is_instance_valid(main.xr_camera)
 
 ## How far apart the viewer sees the dragged corner and the opposite one, in radians,
 ## by way of the middle, at this width. It only grows with the width, also where
@@ -865,7 +872,7 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 			else to_global(corner_surface_point(3 - corner_idx))
 		if _goes_round_viewer():
 			_corner_viewer = WorkspaceStability.centre_of(main).origin
-			_corner_hold = ScreenGrab.new(global_transform, _corner_pinned_world, Transform3D(Basis(), ray_origin), _corner_viewer, arranged_transform().basis)
+			_corner_hold = ScreenGrab.new(global_transform, _corner_pinned_world, Transform3D(Basis(), ray_origin), _corner_viewer, arranged_transform().basis, main.settings.snaps_around())
 			var pointed := _pointed_apart(ray_origin, ray_dir, corner_idx)
 			var viewer := global_transform.orthonormalized().affine_inverse() * _corner_viewer
 			_corner_extra = _corners_apart(mesh_size.x, aspect, corner_idx, viewer) - pointed if not is_nan(pointed) else 0.0

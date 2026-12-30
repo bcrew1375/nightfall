@@ -73,7 +73,7 @@ func _stick_sets_number() -> bool:
 	if main.virtual_keyboard and main.virtual_keyboard.trackpad_active: return false
 	if _corner_dragged(): return true
 	if not _screen_dragged() or _screen_grab == null: return false
-	return _screen_grab.free or main.grabbed_node == main.primary_screen or not main.settings.grid_mode_enabled
+	return _screen_grab.free or main.grabbed_node == main.primary_screen or not main.settings.lays_out_grid()
 
 func _held_number() -> float:
 	return main.grabbed_corner_screen.mesh_size.x if _corner_dragged() else main.placement_grid.distance(main.grabbed_node)
@@ -83,11 +83,15 @@ func _number_limits() -> Vector2:
 	if not _corner_dragged(): return _distance_limits()
 	var screen: VRScreen = main.grabbed_corner_screen
 	if screen.corner_limits != Vector2.ZERO: return screen.corner_limits
-	return ReachLimit.width_limits(screen.mesh_size.x / maxf(screen.mesh_size.y, 0.01), main.placement_grid.distance(screen))
+	return ReachLimit.width_limits(screen.mesh_size.x / maxf(screen.mesh_size.y, 0.01), main.placement_grid.distance(screen), _most_share(screen))
+
+## How many times as wide as it is far away a screen may be.
+func _most_share(screen: VRScreen) -> float:
+	return ScreenSnap.MOST_ROUND if screen.curvature >= 2 and main.settings.snaps_around() else ReachLimit.MOST_SHARE
 
 ## How near and far the held screen can be.
 func _distance_limits() -> Vector2:
-	var limits := ReachLimit.distance_limits(main.grabbed_node.mesh_size)
+	var limits := ReachLimit.distance_limits(main.grabbed_node.mesh_size, _most_share(main.grabbed_node))
 	if main.grabbed_node != main.primary_screen or _screen_grab == null or _screen_grab.free: return limits
 	var carried: Vector2 = main.placement_grid.carry_limits(main.grab_start_primary_transform, main.grab_group_start_transforms)
 	var both := Vector2(maxf(limits.x, carried.x), minf(limits.y, carried.y))
@@ -641,9 +645,7 @@ func handle_pointer_interaction():
 			_screen_grab.free = true
 			if main.grabbed_node == main.primary_screen:
 				main.grab_start_primary_transform = main.primary_screen.global_transform
-				for other in main.screens:
-					if main.placement_grid.goes_along(other):
-						main.grab_group_start_transforms[other] = other.global_transform
+				_take_along(true)
 	# A drag started on the grab bar/corner owns this press until release.
 	# The ray can pass over a shortcut as the screen moves underneath it, and
 	# was_clicking may be cleared by another target branch during that motion.
@@ -1109,9 +1111,7 @@ func handle_pointer_interaction():
 				_grab_screen(t, active_raycast)
 				if main.grabbed_node == main.primary_screen:
 					main.grab_start_primary_transform = main.primary_screen.global_transform
-					for other in main.screens:
-						if other != main.primary_screen:
-							main.grab_group_start_transforms[other] = other.global_transform
+					_take_along(false)
 				main.was_clicking = true
 			return
 
@@ -1247,16 +1247,24 @@ func _seen_hit(hits: Array[Dictionary]) -> int:
 	var front := maxi(picture, 0)
 	var control := -1
 	for i in hits.size():
-		if hits[i].role == &"screen" or hits[i].hover: continue
-		if (control < 0 or hits[i].order > hits[control].order) and _shows_over(hits[i], hits, front): control = i
+		# An open menu is one piece: between its buttons the pointer doesn't go through it.
+		if hits[i].role == &"screen" or (hits[i].hover and not _menu_open(hits[i].screen)): continue
+		if (control < 0 or hits[i].order > hits[control].order or (hits[i].order == hits[control].order and hits[control].hover)) \
+				and _shows_over(hits[i], hits, front): control = i
 	if control >= 0: return control
 	# The strip that brings up a screen's menu: over its own picture, or met first but for
-	# the rim of a covered screen.
+	# a covered screen, also where that one sticks out above. Of two, that of the one in front.
 	var on_rim: bool = picture >= 0 and ScreenOrder.control_hidden(main, hits[picture].screen, hits[picture].at)
+	var strip := -1
 	for i in hits.size():
-		if not hits[i].hover: continue
-		if (picture >= 0 and hits[i].screen == hits[picture].screen) or ((i == 0 or picture < 0 or on_rim) and _shows_over(hits[i], hits, front)): return i
-	return picture
+		if not hits[i].hover or (strip >= 0 and hits[i].order <= hits[strip].order): continue
+		if (picture >= 0 and hits[i].screen == hits[picture].screen) or ((i == 0 or picture < 0 or on_rim \
+				or ScreenOrder.sticks_out(main, hits[picture].screen, hits[i].screen, hits[i].at)) and _shows_over(hits[i], hits, front)): strip = i
+	return strip if strip >= 0 else picture
+
+func _menu_open(screen: VRScreen) -> bool:
+	var shortcuts = main.get("screen_shortcuts")
+	return shortcuts != null and shortcuts.browser_is_revealed(screen)
 
 ## Whether a control is seen over what is in front there.
 func _shows_over(hit: Dictionary, hits: Array[Dictionary], front: int) -> bool:
@@ -1540,11 +1548,20 @@ func _grab_screen(target: Dictionary, active_raycast: RayCast3D) -> void:
 	_grab_start_arranged = arranged
 	_grab_start_own_turn = main.grabbed_node.own_turn
 	_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
-		active_raycast.global_transform, _held_round(), arranged.basis)
+		active_raycast.global_transform, _held_round(), arranged.basis,
+		main.grabbed_node is VRScreen and main.settings.snaps_around() and not main.grabbed_node.room_held)
 	var primary: VRScreen = main.primary_screen
 	if primary != null and main.grabbed_node != primary and main.grabbed_node is VRScreen:
 		_screen_grab.lean_with(primary.global_basis, primary.arranged_transform().basis)
 	_set_grab_bar_color(bar, _bar_base_color(main.grabbed_node), 0.3)
+
+## Around You: the screens attached to the primary when it was taken hold of.
+var _attached := []
+
+func _take_along(by_grip: bool) -> void:
+	for other in main.placement_grid.taken_along(by_grip):
+		main.grab_group_start_transforms[other] = other.global_transform
+	_attached = ScreenPlacementController.attached(main)
 
 ## What the held screen goes round: the centre, or in a 3D room that holds it the viewer.
 func _held_round() -> Vector3:
@@ -1584,6 +1601,12 @@ func handle_grab():
 			main.placement_grid.take_off_grid(main.grabbed_node)
 		elif not had_started and secondary:
 			main.grabbed_node.grid_mode = main.settings.grid_mode_enabled # Back on it after the grip.
+			if main.settings.snaps_around() and not main.grabbed_node.room_held:
+				var snap := ScreenSnap.new(main.grabbed_node.framed_size(), main.grabbed_node.curvature, _distance_limits())
+				var others := ScreenSnap.others_of(main.screens, main.grabbed_node, _held_round())
+				_screen_grab.line_up = func(at: Vector3, distance_set: bool) -> Variant:
+					var pose: Variant = snap.line_up(at, others, distance_set)
+					return null if pose == null else [pose, snap.turned]
 		_screen_grab.on_grid = secondary and on_surface_grid and not _screen_grab.free
 		held_hand = _screen_grab.steady(active_raycast.global_transform, main.get_process_delta_time())
 		# On a surface the grid decides how far away it is.
@@ -1646,9 +1669,9 @@ func handle_grab():
 		var loose: Transform3D = moved_to * _grab_start_arranged.affine_inverse()
 		var hanging: Transform3D = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
 		for other in main.grab_group_start_transforms:
-			var hangs := ScreenPlacementController.hangs_on_primary(main, other)
+			var hangs: bool = other in _attached if main.settings.snaps_around() else ScreenPlacementController.hangs_on_primary(main, other)
 			other.global_transform = (hanging if hangs else loose) * main.grab_group_start_transforms[other]
-			if not hangs and pointed: ReachLimit.pull_in(other, _held_round(), ReachLimit.MAX_SCREEN_DISTANCE)
+			if pointed and (not hangs or main.settings.snaps_around()): ReachLimit.pull_in(other, _held_round(), ReachLimit.MAX_SCREEN_DISTANCE)
 
 	if main.grabbed_node is VRScreen:
 		main.placement_grid.drag(main.grabbed_node, main.get_process_delta_time())
@@ -1656,7 +1679,7 @@ func handle_grab():
 			_screen_grab.settle(main.grabbed_node.global_transform, held_hand)
 	# Original layout: secondaries snap live, every frame, to the nearest free
 	# grid slot (the primary always moves freely and carries the rest along).
-	if secondary and not on_surface_grid and main.settings.grid_mode_enabled and main.grabbed_node.grid_mode:
+	if secondary and not on_surface_grid and main.settings.lays_out_grid() and main.grabbed_node.grid_mode:
 		_apply_live_grid_snap(main.grabbed_node)
 
 	if main.grabbed_node is VRScreen:
@@ -1669,7 +1692,8 @@ func handle_grab():
 			main.placement_grid.primary_released()
 		if main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen:
 			main.grabbed_node.grid_mode = main.settings.grid_mode_enabled
-			if main.settings.grid_mode_enabled and main.grab_snap_candidate.x >= 0:
+			if main.settings.snaps_around(): main.placement_grid.adhere(main.grabbed_node)
+			elif main.settings.grid_mode_enabled and main.grab_snap_candidate.x >= 0:
 				main.grabbed_node.grid_pos = main.grab_snap_candidate
 			main.grab_snap_candidate = Vector2i(-1, -1)
 		_end_grab()
@@ -1761,7 +1785,7 @@ func handle_corner_resize():
 	var asked := _stick_number()
 	if asked > 0.0: s.set_corner_width(asked)
 	s.apply_corner_resize(ray_origin, ray_dir, main.grabbed_corner_idx, tile_aspect)
-	if main.settings.grid_mode_enabled:
+	if main.settings.lays_out_grid():
 		main.placement_grid.show_guide(main.placement_grid.to_grid(main.placement_grid.anchor().affine_inverse() * s.global_position), s)
 
 	main.comp.update_layer_size()

@@ -5,6 +5,8 @@ var main: Node3D
 ## Each screen's last placement on this host, by monitor id, kept while a screen is gone (the
 ## welcome screen shows only one, and a reconnect makes the others again).
 var remembered_placements := {}
+## The host they are for.
+var _remembered_for := ""
 
 func _init(owner: Node3D):
 	main = owner
@@ -43,9 +45,12 @@ func save_host_state():
 	save.set_value(ip, "screen_layout", JSON.stringify(main.layout.to_dict()))
 	# Screens that exist now update their entry; the others keep theirs, so a moment with
 	# fewer screens (the welcome screen) doesn't forget where the rest go.
+	if _remembered_for != ip: _read_placements(save, ip) # Not loaded yet: don't lose them.
 	for s in main.screens:
-		remembered_placements[String(s.monitor_id)] = {
-			"id": String(s.monitor_id),
+		var id := String(s.monitor_id)
+		if id.begins_with("retiring:"): continue # Closed, and about to go.
+		remembered_placements[id] = {
+			"id": id,
 			"pos": [s.position.x, s.position.y, s.position.z],
 			"rot": [s.rotation.x, s.rotation.y, s.rotation.z],
 			"own_turn": [s.own_turn.x, s.own_turn.y, s.own_turn.z, s.own_turn.w],
@@ -68,6 +73,15 @@ func save_host_state():
 		save.set_value(ip, "screen_distance", main.workspace_stability.chosen_distance)
 		save.set_value(ip, "screen_centre", main.workspace_stability.save_centre())
 	save.save("user://host_state.cfg")
+
+func _read_placements(save: ConfigFile, ip: String) -> void:
+	_remembered_for = ip
+	remembered_placements = {}
+	var saved := String(save.get_value(ip, "screen_placements", ""))
+	var entries = JSON.parse_string(saved) if not saved.is_empty() else null
+	if not entries is Array: return
+	for entry in entries:
+		if entry is Dictionary and not String(entry.get("id", "")).is_empty(): remembered_placements[String(entry["id"])] = entry
 
 func load_host_state(ip: String):
 	# The settings object is reused across hosts; dismiss callbacks captured for
@@ -126,6 +140,10 @@ func load_host_state(ip: String):
 		main.depth_estimator.set_enabled(main.settings_controller.get_stereo_mode() >= 3)
 	main.settings_controller.apply_stereo()
 
+	# Before the layout makes its screens: they go where they were on this host, not on the last.
+	_read_placements(save, ip)
+	var kept := remembered_placements.duplicate()
+
 	var layout_json = save.get_value(ip, "screen_layout", "")
 	var loaded_layout: ScreenLayout = null
 	if not layout_json.is_empty():
@@ -140,35 +158,30 @@ func load_host_state(ip: String):
 		loaded_layout = ScreenLayout.single(main.layout.frame_size if main.layout else Vector2i(1920, 1080))
 	main.settings_controller.apply_screen_layout(loaded_layout)
 
-	var placements_json = save.get_value(ip, "screen_placements", "")
-	remembered_placements.clear()
-	if not placements_json.is_empty():
-		var placements = JSON.parse_string(placements_json)
-		if placements is Array:
-			for entry in placements:
-				if entry is Dictionary and not String(entry.get("id", "")).is_empty():
-					remembered_placements[String(entry["id"])] = entry
-			for entry in placements:
-				var mid = StringName(entry.get("id", ""))
-				for s in main.screens:
-					if s.monitor_id == mid:
-						var pos = entry.get("pos", [0, 0, 0])
-						var rot = entry.get("rot", [0, 0, 0])
-						var size = entry.get("size", [s.mesh_size.x, s.mesh_size.y])
-						s.position = Vector3(pos[0], pos[1], pos[2])
-						s.rotation = Vector3(rot[0], rot[1], rot[2])
-						_restore_own_turn(s, entry)
-						s.mesh_size = Vector2(size[0], size[1])
-						s.curvature = entry.get("curvature", s.curvature)
-						s.placement_radius = maxf(float(entry.get("placement_radius", 0.0)), 0.0)
-						s.surface = int(entry.get("surface", 0))
-						s.surface_lat = float(entry.get("surface_lat", 0.0))
-						_restore_band(s, entry)
-						if entry.get("placement_grid_owned", false): s.set_meta(&"placement_grid_owned", true)
-						s.grid_mode = entry.get("grid_mode", s.grid_mode)
-						var gp = entry.get("grid_pos", [s.grid_pos.x, s.grid_pos.y])
-						s.grid_pos = Vector2i(gp[0], gp[1])
-						break
+	# Making the screens saved them where they first came up.
+	remembered_placements = kept
+	if save.has_section_key(ip, "screen_placements"):
+		for entry in kept.values():
+			var mid = StringName(entry.get("id", ""))
+			for s in main.screens:
+				if s.monitor_id == mid:
+					var pos = entry.get("pos", [0, 0, 0])
+					var rot = entry.get("rot", [0, 0, 0])
+					var size = entry.get("size", [s.mesh_size.x, s.mesh_size.y])
+					s.position = Vector3(pos[0], pos[1], pos[2])
+					s.rotation = Vector3(rot[0], rot[1], rot[2])
+					_restore_own_turn(s, entry)
+					s.mesh_size = Vector2(size[0], size[1])
+					s.curvature = entry.get("curvature", s.curvature)
+					s.placement_radius = maxf(float(entry.get("placement_radius", 0.0)), 0.0)
+					s.surface = int(entry.get("surface", 0))
+					s.surface_lat = float(entry.get("surface_lat", 0.0))
+					_restore_band(s, entry)
+					if entry.get("placement_grid_owned", false): s.set_meta(&"placement_grid_owned", true)
+					s.grid_mode = entry.get("grid_mode", s.grid_mode)
+					var gp = entry.get("grid_pos", [s.grid_pos.x, s.grid_pos.y])
+					s.grid_pos = Vector2i(gp[0], gp[1])
+					break
 		if main.workspace_stability:
 			main.workspace_stability.restore_centre(save.get_value(ip, "screen_centre", []))
 		if main.get("placement_grid") != null: main.placement_grid.limit_radius()
@@ -314,14 +327,32 @@ func load_state():
 	main.settings_controller.apply_depth_gpu_priority(false)
 	main.settings_controller.apply_usb_link()
 
+## A closed monitor comes up at the default place if it is added again, wherever it was: it
+## may have been closed for being out of reach. The virtual ones after it move up a number
+## (ScreenSources._renumber_virtual_tabs()), and their places with them.
+func forget_placement(id: String) -> void:
+	remembered_placements.erase(id)
+	if not id.trim_prefix("v").is_valid_int(): return
+	var number := int(id.trim_prefix("v"))
+	while remembered_placements.has("v%d" % (number + 1)):
+		var next: Dictionary = remembered_placements["v%d" % (number + 1)].duplicate()
+		next["id"] = "v%d" % number
+		remembered_placements["v%d" % number] = next
+		number += 1
+		remembered_placements.erase("v%d" % number)
+
 ## Puts a screen the host layout just created back where it was last time on this host:
 ## its grid cell (if no other screen holds it) or its free position. False when there's
 ## nothing remembered or its cell is taken, so the caller's default placement applies.
-func restore_placement(s: VRScreen) -> bool:
-	var entry = remembered_placements.get(String(s.monitor_id))
+## `places`: as remembered before the screens were made, which saves them where they come up.
+func restore_placement(s: VRScreen, places := remembered_placements) -> bool:
+	var entry = places.get(String(s.monitor_id))
 	var primary: VRScreen = main.primary_screen
 	if not entry is Dictionary or primary == null or s == primary:
 		return false
+	# It was the main screen: that is in its place now.
+	var was = entry.get("pos", [0, 0, 0])
+	if Vector3(was[0], was[1], was[2]).distance_to(primary.position) < 0.05: return false
 	var size = entry.get("size", [s.mesh_size.x, s.mesh_size.y])
 	if entry.get("grid_mode", true) and not entry.get("placement_grid_owned", false):
 		var gp = entry.get("grid_pos", [-1, -1])
@@ -356,6 +387,11 @@ func restore_placement(s: VRScreen) -> bool:
 	s.apply_curvature()
 	if s.grid_mode and not entry.get("placement_grid_owned", false) and main.get("placement_grid") != null:
 		main.placement_grid.adhere(s) # A legacy grid cell: lay it on the current surface.
+	elif s.on_surface() and main.get("placement_grid") != null and s.surface != main.placement_grid.shape():
+		main.placement_grid.adhere(s) # Another grid was chosen since.
+	# The monitor may have another shape now: as wide as it was.
+	if s.monitor != null and s.monitor.frame_rect.size.x > 0 and s.monitor.frame_rect.size.y > 0:
+		s.resize_to_aspect(s.monitor.frame_rect.size.x, s.monitor.frame_rect.size.y)
 	return true
 
 func _restore_own_turn(s: VRScreen, entry: Dictionary) -> void:

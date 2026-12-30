@@ -6,7 +6,7 @@ extends RefCounted
 ## (WorkspaceStability.centre), not where they lean or walk meanwhile. Moving the hand towards or away from the
 ## screen pulls or pushes it.
 ## Dragged with the grip instead (`free`), it turns with the hand as if held by
-## it, and stays at whatever angle it is left.
+## it, and stays at whatever angle it is left. It keeps its distance likewise.
 
 ## Metres of screen travel per metre of hand travel, towards or away.
 const PUSH := 12.0
@@ -44,6 +44,13 @@ var started := false
 var on_grid := false
 ## Held by the grip: turns with the hand.
 var free := false
+## Upright about level with the viewer, instead of tipped to face them (ScreenSnap.tip()).
+var _stands := false
+## Lines the screen up with others: takes a place (ScreenSnap) and whether its distance was set,
+## and gives where it goes, from the viewer, and how much of its roll the grip gave the one it is
+## lined up with, or null.
+## Only what is shown: the hand goes on from where it would be without.
+var line_up := Callable()
 
 ## How far along the pointer the grabbed point is.
 var reach := 1.0
@@ -91,7 +98,8 @@ var _last_hand := Vector3.ZERO
 var _last_forward := Vector3.FORWARD
 
 ## `without_turn`: the screen's basis without the turn the grip gave it, if any.
-func _init(screen: Transform3D, point: Vector3, hand: Transform3D, viewer: Vector3, without_turn: Variant = null) -> void:
+func _init(screen: Transform3D, point: Vector3, hand: Transform3D, viewer: Vector3, without_turn: Variant = null, stands := false) -> void:
+	_stands = stands
 	reach = maxf(point.distance_to(hand.origin), MIN_REACH)
 	var basis := screen.basis.orthonormalized()
 	_point = basis.inverse() * (point - screen.origin)
@@ -195,7 +203,19 @@ func _lean_by(up: Vector3, otherwise: float) -> float:
 
 ## Squarely facing the viewer, where the screen is.
 func _facing(lean: float) -> Basis:
-	return Basis(Vector3.UP, _round) * Basis(Vector3.RIGHT, _elevation) * Basis(Vector3.BACK, lean)
+	return Basis(Vector3.UP, _round) * Basis(Vector3.RIGHT, _elevation - _untipped()) * Basis(Vector3.BACK, lean)
+
+## By how much less than facing the viewer it is tipped.
+func _untipped() -> float: return _elevation - ScreenSnap.tip(_elevation) if _stands else 0.0
+
+## Takes the screen to where a point of it, `at` from its centre and unrotated, is in
+## direction `line`: _move_to(), for one that needn't face the viewer.
+func _bring(at: Vector3, line: Vector3, turned: float) -> void:
+	for step in 12 if _stands else 1:
+		var before := Vector2(_round, _elevation)
+		var lean := Basis(Vector3.BACK, _lean)
+		_move_to(lean.inverse() * Basis(Vector3.RIGHT, -_untipped()) * lean * at - Vector3(0, 0, _away), line, turned)
+		if before.distance_to(Vector2(_round, _elevation)) < 0.00001 or _untipped() == 0.0: break
 
 ## Takes the screen round and up until the grabbed point (at `held` from the
 ## viewer, as the screen faces) is in direction `line`, the pointer having
@@ -219,10 +239,9 @@ func _move_to(held: Vector3, line: Vector3, turned: float) -> void:
 ## in the direction the grabbed point was: as far away and as much askew as it was.
 func keep_in_line(at: Vector3, viewer: Vector3) -> Transform3D:
 	var askew := Basis(_askew)
-	_move_to(askew * at - Vector3(0, 0, _away), _line, TAU)
-	var facing := _facing(_lean)
+	_bring(askew * at, _line, TAU)
 	arranged = _facing(_arranged_lean) * Basis(_arranged_askew)
-	return Transform3D(facing * askew, viewer - facing.z * _away)
+	return Transform3D(_facing(_lean) * askew, viewer + ScreenSnap.direction(_round, _elevation) * _away)
 
 ## How much of the hand's movement is a push or pull.
 func _push_share(moved: Vector3, turned: float, forward: Vector3) -> float:
@@ -251,6 +270,7 @@ func pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: float) -
 	# One already past a limit may stay there, but goes no further.
 	_away = clampf(_away + pushed - _pushed, minf(nearest, _away), maxf(furthest, _away))
 	_pushed = pushed
+	if pushed != 0.0: _fixed = 0.0
 	# Viewer and screen turn as one piece, so the grabbed point stays as far from
 	# the viewer too: where the pointer meets that sphere is where it goes.
 	var squared := 1.0 - exp(-_turned / FACING_TURN)
@@ -258,37 +278,38 @@ func pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: float) -
 		_lean = lerp_angle(_first_lean, _lean_by(_group_up, _lean), squared)
 		_arranged_lean = lerp_angle(_first_arranged_lean, _lean_by(_arranged_up, _arranged_lean), squared)
 	var askew := Basis(_askew.slerp(Quaternion.IDENTITY, squared))
-	var held := askew * _point - Vector3(0, 0, _away)
+	var held := (_facing(_lean) * askew * _point + ScreenSnap.direction(_round, _elevation) * _away)
 	var from := hand.origin - viewer
 	var meets := ReachLimit.reach_to(from, forward, held.length(), reach)
 	reach = maxf(meets if not is_nan(meets) else -from.dot(forward), MIN_REACH)
 	var line := (from + forward * reach).normalized()
-	_move_to(held, line, _line.angle_to(line))
+	_bring(askew * _point, line, _line.angle_to(line))
 	_line = line
-	var facing := _facing(_lean)
+	if line_up.is_valid():
+		var lined_up: Variant = line_up.call(Vector3(_round, _elevation, _away), _fixed > 0.0)
+		if lined_up != null:
+			# Exactly in line, whatever is left of how it was askew.
+			var pose: Transform3D = lined_up[0]
+			arranged = pose.basis * Basis(Vector3.BACK, -lined_up[1])
+			return Transform3D(pose.basis, viewer + pose.origin)
 	arranged = _facing(_arranged_lean) * Basis(_arranged_askew.slerp(Quaternion.IDENTITY, squared))
-	return Transform3D(facing * askew, viewer - facing.z * _away)
+	return Transform3D(_facing(_lean) * askew, viewer + ScreenSnap.direction(_round, _elevation) * _away)
 
-## Held by the grip: one piece with the pointer, but for being pushed and pulled.
+## Held by the grip it turns as the hand does, with the grabbed point under the pointer. It
+## stays as far from the viewer as it was, though the hand isn't where they are, but for
+## being pushed and pulled.
 func _free_pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: float) -> Transform3D:
 	var forward := -hand.basis.z.normalized()
 	var pushed := signf(_travel) * maxf(absf(_travel) - PUSH_SLACK, 0.0) * PUSH
-	reach = maxf(reach + pushed - _pushed, MIN_REACH)
+	# One already past a limit may stay there, but goes no further.
+	_away = clampf(_away + pushed - _pushed, minf(nearest, _away), maxf(furthest, _away))
 	_pushed = pushed
-	if pushed != 0.0: _fixed = 0.0
 	var basis := (hand.basis.orthonormalized() * _hand_basis.inverse() * _basis).orthonormalized()
 	var held := hand.origin - basis * _point
-	nearest = minf(nearest, _away)
-	furthest = maxf(furthest, _away)
-	if _fixed > 0.0:
-		nearest = _fixed
-		furthest = _fixed
 	for round in 6:
-		var distance := (held + forward * reach).distance_to(viewer)
-		reach = maxf(reach + clampf(distance, nearest, furthest) - distance, MIN_REACH)
+		reach = maxf(reach + _away - (held + forward * reach).distance_to(viewer), MIN_REACH)
 	var offset := held + forward * reach - viewer
 	if offset.length() < 0.01: offset = forward * 0.01
-	_away = clampf(offset.length(), nearest, furthest)
 	offset = offset.normalized() * _away
 	_round = atan2(-offset.x, -offset.z)
 	_elevation = asin(clampf(offset.y / _away, -1.0, 1.0))

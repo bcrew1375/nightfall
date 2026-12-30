@@ -5,9 +5,10 @@ extends RefCounted
 ## surface (see below), z is radial depth. The primary is the origin and
 ## tangent frame; nothing depends on head rotation.
 ## ORIGINAL is the slot layout from before the placement grid (main.gd
-## grid_cell_transform); CYLINDER and SPHERE are one surface each.
-enum Shape { ORIGINAL, CYLINDER, SPHERE }
-const LABELS := ["Original", "Cylinder", "Sphere"]
+## grid_cell_transform); CYLINDER and SPHERE are one surface each. AROUND has none:
+## screens are where they are and line up when dragged (ScreenSnap).
+enum Shape { ORIGINAL, CYLINDER, SPHERE, AROUND }
+const LABELS := ["Original", "Cylinder", "Sphere", "Around You"]
 const SPACINGS := [0.05, 0.1, 0.2]
 
 ## Cylinder and sphere grids are one surface around the viewer: a straight
@@ -177,7 +178,7 @@ static func panel_inset(curvature: int, size: Vector2, radius: float, straight: 
 ## Cylinder and sphere grids are one surface each: screens lie on it rather
 ## than on nested shells, so neighbouring screens meet edge to edge.
 static func single_surface(shape: int) -> bool:
-	return shape != Shape.ORIGINAL
+	return shape == Shape.CYLINDER or shape == Shape.SPHERE
 
 ## Sphere screens are latitude/longitude patches of the grid sphere, so they
 ## warp like the surface itself and tile without gaps. A screen's own frame has

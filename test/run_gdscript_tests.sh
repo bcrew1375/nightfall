@@ -132,8 +132,11 @@ tests=(
 	"test/test_resize_round_viewer.gd"
 	"test/test_held_screen_in_main.gd"
 	"test/test_fixed_centre.gd"
+	"test/test_screen_around.gd"
+	"test/test_attached_screens.gd"
 	"test/test_screen_slots_and_curve.gd"
 	"test/test_screen_twist_persistence.gd"
+	"test/test_screens_come_back.gd"
 	"test/test_grid_mode_menu.gd"
 	"test/test_grid_mode_toggle.gd"
 )

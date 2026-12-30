@@ -2657,6 +2657,9 @@ func apply_screen_layout(new_layout: ScreenLayout):
 	if err != "":
 		main._log("[LAYOUT] Refusing invalid layout: %s" % err)
 		return
+	# Taken before anything is made or removed, which saves the screens where they then are.
+	var state = main.get("state_manager")
+	var places: Dictionary = state.remembered_placements.duplicate() if state is StateManager else {}
 	var wanted_ids: Array = []
 	var view_monitors: Array = main.screen_sources.visible_manifest_monitors(new_layout) if main.screen_sources.has_method("visible_manifest_monitors") else new_layout.enabled_monitors()
 	for m in view_monitors:
@@ -2761,14 +2764,16 @@ func apply_screen_layout(new_layout: ScreenLayout):
 	# resize_screen_to_aspect() now calls update_cylinder_params() itself
 	# (2026-08-20) - no need to pair it here anymore.
 	main.screen_manager.resize_screen_to_aspect(new_layout.frame_size.x, new_layout.frame_size.y)
-	# A monitor added from a screen's + Add menu goes where it was placed.
-	if main.screen_sources.has_method("claim_pending_placement"):
-		for pair in created:
-			if is_instance_valid(pair[0]) and main.screens.has(pair[0]): main.screen_sources.claim_pending_placement(pair[0], pair[1])
-	# Newly created screens use default positions for now. Reusing a closed
-	# monitor ID must not resurrect an inaccessible manually placed screen.
-	# Existing screen nodes keep their placement; explicit host-state loading
-	# remains responsible for restoring a saved workspace.
+	# A monitor added from a screen's + Add menu goes where it was placed. The others that are
+	# made again, as on every connect after the welcome screen, go back to where they were
+	# last on this host. Not one that was closed (StateManager.forget_placement()): reusing
+	# its ID must not resurrect an inaccessible manually placed screen.
+	var put_back := false
+	for pair in created:
+		if not is_instance_valid(pair[0]) or not main.screens.has(pair[0]): continue
+		if main.screen_sources.has_method("claim_pending_placement") and main.screen_sources.claim_pending_placement(pair[0], pair[1]): continue
+		if state is StateManager and state.restore_placement(pair[0], places): put_back = true
+	if put_back: state.save_host_state()
 	if main.comp and main.comp.available:
 		main.comp.update_cylinder_params()
 	if main.comp and main.comp.in_use and main.is_streaming:
@@ -2987,6 +2992,9 @@ func _place_secondaries_default(secondaries: Array):
 	var occupied: Array = [primary.grid_pos]
 	for s in secondaries:
 		if s.has_meta(&"placement_grid_owned"): continue
+		if main.settings.snaps_around():
+			main.placement_grid.place_around(s, s.global_position)
+			continue
 		var cand = main.nearest_free_grid_cell(s.global_position, occupied, primary.grid_pos.x, primary.grid_pos.y)
 		if cand.x < 0:
 			continue
@@ -3320,6 +3328,12 @@ func toggle_grid_mode():
 	main.placement_grid.reshape()
 	main.state_manager.save_state()
 	main.ui_controller.update_monitor_tab() # Grid Curve goes on and off with it.
+
+## Brings the screens behind the viewer round to where they can be seen. The rest stay.
+func bring_screens_into_view() -> void:
+	var brought: int = main.placement_grid.bring_into_view()
+	if brought > 0: main.state_manager.save_state()
+	main.ui_controller.set_status("No screen is behind you" if brought == 0 else "Brought 1 screen into view" if brought == 1 else "Brought %d screens into view" % brought)
 
 func toggle_screen_lock() -> void:
 	main.settings.secondary_screens_locked = not main.settings.secondary_screens_locked

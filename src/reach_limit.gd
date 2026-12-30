@@ -27,14 +27,14 @@ static func limit_for(node: Node3D) -> float:
 	return MAX_SCREEN_DISTANCE if node is VRScreen else MAX_DISTANCE
 
 ## The least and the most a screen of this shape can be wide, this far away.
-static func width_limits(aspect: float, distance: float) -> Vector2:
+static func width_limits(aspect: float, distance: float, most_share := MOST_SHARE) -> Vector2:
 	aspect = maxf(aspect, 0.01)
 	var least := maxf(VRScreen.min_width(aspect), LEAST_SHARE * distance * maxf(aspect, 1.0))
-	return Vector2(least, maxf(least, minf(VRScreen.MAX_WIDTH, MOST_SHARE * distance * minf(aspect, 1.0))))
+	return Vector2(least, maxf(least, minf(VRScreen.MAX_WIDTH, most_share * distance * minf(aspect, 1.0))))
 
 ## How near and how far a screen of this size can be.
-static func distance_limits(size: Vector2) -> Vector2:
-	var nearest := clampf(maxf(size.x, size.y) / MOST_SHARE, MIN_SCREEN_DISTANCE, MAX_SCREEN_DISTANCE)
+static func distance_limits(size: Vector2, most_share := MOST_SHARE) -> Vector2:
+	var nearest := clampf(maxf(size.x, size.y) / most_share, MIN_SCREEN_DISTANCE, MAX_SCREEN_DISTANCE)
 	return Vector2(nearest, clampf(minf(size.x, size.y) / LEAST_SHARE, nearest, MAX_SCREEN_DISTANCE))
 
 ## The widest radius for a grid surface around a primary this far away: 5 m for

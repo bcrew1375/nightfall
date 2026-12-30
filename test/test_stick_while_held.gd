@@ -187,7 +187,7 @@ func _test_distance() -> void:
 func _test_who() -> void:
 	for shape in ScreenPlacementGrid.Shape.values():
 		owner.settings.placement_grid_shape = shape
-		for case in [[0, true, true], [0, false, true], [1, false, true], [1, true, false]]:
+		for case in [[0, true, true], [0, false, true], [1, false, true], [1, true, shape == ScreenPlacementGrid.Shape.AROUND]]:
 			owner.settings.grid_mode_enabled = true
 			await _take(owner.screens[case[0]], case[1])
 			assert(hands.tab_drag_stick().is_empty() != case[2], "%s %s" % [shape, case])

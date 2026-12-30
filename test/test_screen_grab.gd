@@ -133,6 +133,21 @@ func _init() -> void:
 		was = gripped.pose(hand, VIEWER, 1.0, 10.0)
 		assert(was.basis.is_equal_approx(by * aside.basis), "Turns as the hand does")
 		assert((was * bar_at - hand_at).cross(-hand.basis.z).length() < 0.001, "The grabbed point stays under the pointer")
+		assert(absf(was.origin.distance_to(VIEWER) - aside.origin.distance_to(VIEWER)) < 0.001, "As far away as it was")
+	# Nor does it come nearer or go further with the hand well away from the viewer, as
+	# when they lie down, wherever it is held and swung to; only when pushed or pulled.
+	for held_at in [Vector3(0, -2.0, 0), Vector3(3.4, 0.5, 0), Vector3(0, 2.0, 0)]:
+		var large := Transform3D(Basis(), VIEWER + Vector3(0, 0, -7))
+		var low := VIEWER + Vector3(0.25, -0.45, -0.2)
+		var on_large := _aim(low, large * held_at)
+		var swung := ScreenGrab.new(large, large * held_at, on_large, VIEWER)
+		swung.free = true
+		for step in 101:
+			var by := Basis(Vector3.UP, step * 0.012) * Basis(Vector3.RIGHT, step * 0.006)
+			var hand := Transform3D(by * on_large.basis, low + Vector3(step * 0.002, step * 0.001, 0))
+			var now := swung.pose(hand, VIEWER, 1.0, 10.0)
+			assert(absf(now.origin.distance_to(VIEWER) - 7.0) < 0.001, "%s: %s m" % [held_at, now.origin.distance_to(VIEWER)])
+			assert((now * held_at - hand.origin).cross(-hand.basis.z).length() < 0.02, "Under the pointer: %s" % (now * held_at - hand.origin).cross(-hand.basis.z).length())
 	# Without the grip's turn it would face the viewer there, as level as before.
 	assert(gripped.arranged.z.dot((VIEWER - was.origin).normalized()) > 0.9999)
 	assert(absf(ScreenGrab.roll_of(gripped.arranged) - ScreenGrab.roll_of(aside.basis)) < 0.001)
@@ -221,7 +236,7 @@ func _init() -> void:
 	by_grip_push.free = true
 	for step in 14: was = by_grip_push.pose(level.translated(Vector3(0, 0, -0.01 * step)), VIEWER, 1.0, 20.0)
 	var pushed_to := was.origin.distance_to(VIEWER)
-	assert(absf(pushed_to - 6.3) < 0.1, "%s" % pushed_to)
+	assert(absf(pushed_to - 6.2) < 0.01, "As far as with the trigger: %s" % pushed_to)
 	for step in 30: was = by_grip_push.pose(level.translated(Vector3(0, 0, -0.13)), VIEWER, 1.0, 20.0)
 	assert(absf(was.origin.distance_to(VIEWER) - pushed_to) < 0.001, "It doesn't go on by itself: %s" % was.origin.distance_to(VIEWER))
 	# On a grid: within reach, but one already nearer isn't pushed off.

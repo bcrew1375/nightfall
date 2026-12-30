@@ -15,9 +15,10 @@ func _run() -> void:
 ## As on a Quest 3: another screen almost wholly behind the main one, turned a little, sticks
 ## out by a rim. The main screen's side bars and menu come up and stay over that.
 func _test_rim() -> void:
+	_two_others() # Behind the main screen it would come in front.
 	var front := _put(0, 0.1, 9.75, Vector2(14.17, 7.97), 1.2)
 	var bars: SideGrabBars = owner.screen_shortcuts.side_bars
-	for case in [[-0.4, 10.0, 1.6], [-2.5, 10.0, 1.6], [-2.5, 9.6, 0.0], [2.5, 9.9, -1.6], [0.1, 9.3, 0.0]]:
+	for case in [[-0.4, 10.0, 1.6], [-1.8, 10.0, 1.6], [-2.5, 9.6, 0.0], [2.5, 9.9, -1.6], [0.1, 9.3, 0.0]]:
 		var back := _put(1, case[0], case[1], Vector2(14.17, 7.97), 1.36)
 		back.rotate_object_local(Vector3.BACK, deg_to_rad(case[2]))
 		await _moved()
@@ -36,7 +37,7 @@ func _test_rim() -> void:
 		var above := await _hit(front.to_global(Vector3(3.0, front.mesh_size.y * 0.5 + 0.1, 0)))
 		assert(above.screen == front and above.role == &"screen_tab", "%s %s" % [case, above.role])
 	# The covered one's own side bar stays away, though its strip sticks out furthest.
-	var covered := _put(1, -3.5, 10.0, Vector2(14.17, 7.97), 1.2)
+	var covered := _put(1, -1.8, 10.0, Vector2(14.17, 7.97), 1.2)
 	await _moved()
 	await _settle(covered.to_global(SideGrabBars.surface_point(covered, -0.54 * covered.mesh_size.x, 0.0)))
 	assert(bars.side == 0 or bars.screen == front)

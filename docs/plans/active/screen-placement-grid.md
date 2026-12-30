@@ -414,7 +414,9 @@ moved without the others.
   away as soon as they were dragged. The least width at any distance, 0.6 m or 0.4 m high, is the original one. On a
   grid, the grid still decides the distance. Confirmed on a Quest 3 on 2026-12-29.
 - **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
-  hand, twist included, and it stays at the angle it is left. It moves
+  hand, twist included, and it stays at the angle it is left. It keeps its distance
+  too (2026-12-30): held like a pole by a hand away from the centre, it came several
+  tenths of a metre nearer or further as it was swung about (seen lying down). It moves
   alone and leaves the grid until it is dragged with the trigger, or the shape
   or Grid Mode is switched. With Grid Mode on, the primary takes the screens on the grid
   along instead, turning with it as one piece; ones off the grid stay where they
@@ -477,6 +479,60 @@ moved without the others.
   head: almost still, then from one frame to the next exactly at the origin. One
   that turns the view by under half a degree and moves it under 5 mm can't be told
   from that, so a main screen dragged aside just before stays there.
+- **Around You (2026-12-30):** a fourth grid shape, without a surface. On the others the
+  main screen's middle is the origin, so dragging its corner carried every screen on
+  the grid along (13.8 to 40 m wide: the one 80° to the right ended up 4° to the right, on
+  top of it), against "Resizing primary must not reposition other screens" above. They
+  are unchanged. Around You goes by the Grid Mode off rules, where each screen has
+  its own place from the centre, and adds lining up while dragging (`ScreenSnap`): in
+  angles as seen from the centre, to a whole place beside, above or below another one,
+  caught within a quarter of half the narrower one's width (2° to 10°), let go at 1.3
+  times that, and taking the other's distance if within a fifth of it. Screens bend as on the grids (Slight Curve at twice the distance, Curved
+  at the distance), and a Curved one goes at most half way round. Dragging the main
+  screen, by either button, takes along the ones attached to it (`attached()`): those
+  whose edge meets its edge, or that of another attached one, within 2° as seen from the
+  centre (`ScreenSnap.touching()`). It goes by what can be seen, so nothing is saved, and
+  a screen resized so that a gap opens isn't attached any more. One the grip took off is
+  loose until the trigger has dragged it. Locked ones all go along, as they can't be moved
+  themselves. Meta and left ☰ bring all of them. Until 2026-12-30 it took every screen
+  along, as the other shapes still do with the trigger; the user wanted those left as they
+  are. Confirmed in the headset, as is the grip keeping the distance. `AppSettings.lays_out_grid()` and `snaps_around()` tell the
+  two kinds apart. A corner being dragged doesn't line up with other screens.
+  Tried in the headset: resizing was right, but what lined up looked tilted. Two 80°
+  wide screens that face the centre from 7° above it lean 8.6° apart at their edge; and
+  turning one to follow the other's edge only made that one lean. So about level with
+  the centre (15°) screens stand upright, as on a round wall, and come to face it
+  further up or down (by 35°; `ScreenSnap.tip()`). Beside another a screen stands as
+  that one does. The frame is drawn outside the picture (8 px, 5 cm on a 15.5 m wide
+  screen), so they line up frame to frame. Large screens above one another bend and tip
+  apart: with the middles meeting, the corners of a 15.5 m wide Slight Curve one 9.4 m
+  away hung 6° over the one below. So above and below it goes just far enough that no
+  corner is covered (`_between()`): there 9° of gap in the middle, 2° at 8 m wide, none
+  worth mentioning at 4 m; Curved about twice that. Laying it on the sphere as the
+  Sphere grid does was considered: only Curved ones fit, and it halved that one's height.
+  With no room for that even overhead the middles meet. Confirmed in the headset. Turning Grid Mode on puts a row in line with a tipped main
+  screen upright as one piece (`_stand_up()`). In the headset: screens now line up, but
+  up to 0.8° out of parallel, from what was left of how one was turned when taken hold
+  of. Fixed since. With sides and height lining up each by itself, a recorded drag left
+  one level but 10° over the main screen, and flickering where the height came and
+  went; hence whole places only. Confirmed in the headset.
+- **Screens come back (2026-12-30):** every screen's place was saved, but since + Add
+  came (`901a41b`) nothing put it back on connecting, and the default places were saved
+  over it: "reusing a closed monitor ID must not resurrect an inaccessible manually placed
+  screen". Now `apply_screen_layout()` puts back what it makes, from what was remembered
+  before it started, and closing a monitor forgets its place (`forget_placement()`; the
+  virtual ones after it take theirs along to their new numbers). In Around You a new one
+  doesn't start behind the viewer (120° from the main screen): with 88° wide ones the
+  second to the right did. It goes right, left or above the main screen, whichever is free.
+  Bring Into View (Screens tab, any shape) does the same for those that are behind.
+  Known: the welcome screen goes by the first monitor's name, so with a virtual main
+  screen the first physical one beside it isn't put back. Confirmed in the headset.
+- **Open menu:** over another screen it is one piece; between its buttons the pointer
+  went through to that screen, or not, by which surface it met first. Closed, it could
+  not be brought up at all where a covered screen stuck out above and was met first
+  (seen in the headset, 0.4 m nearer and 4° above). Now it can there, and of two such
+  strips the one in front counts. A screen above that isn't covered keeps its picture.
+  Confirmed in the headset.
 - **Which is in front:** `ScreenOrder`. The headset draws whole layers over one
   another, nearest first, and went by the head: two screens both 10 m away kept
   swapping as it moved. Now it is the distance from the centre, and within 0.5 m
@@ -487,7 +543,12 @@ moved without the others.
   bar; but not a bar whose edge of the picture (a tenth of its height in) is covered.
   That one is neither drawn nor taken, and the rim of it that sticks out doesn't keep
   the side bars or the menu of the one in front away. The menu above a screen isn't hidden if a
-  screen is moved over it while it is open.
+  screen is moved over it while it is open. With Grid Mode on a screen dropped
+  behind the main one could not be got out, as that takes the others along. So one
+  without a reachable grab bar (below, above or, where there is room, beside it) goes
+  just in front of what covers one (`_uncover()`), as seen from the centre. Not the
+  main screen, and not if that only hides another secondary instead. Confirmed in
+  the headset.
 - **Reach:** no screen goes further than 10 m from the centre, nor is a cylinder or
   sphere wider than that: it grew with the distance, to 28 m for a primary 10 m
   away, and a screen beside a 14 m wide one ended up 12.3 m away. Grid Curve is

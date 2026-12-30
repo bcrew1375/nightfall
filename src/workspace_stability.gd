@@ -422,6 +422,7 @@ func _recentre(frame: Transform3D, change: Transform3D, head: Transform3D) -> vo
 		var middle: Vector3 = centre.origin if centre is Transform3D else old_viewer
 		var distance := clampf(screen.origin.distance_to(middle), ReachLimit.HEAD_CLEARANCE, ReachLimit.MAX_SCREEN_DISTANCE)
 		var target := gaze_pose(viewer, distance)
+		if main.settings.snaps_around(): target.basis = ScreenSnap.transform_at(ScreenSnap.place_of(target.origin - viewer.origin)).basis
 		var delta := target * screen.affine_inverse()
 		move_workspace(delta, "recentred", true,
 			level_frame(viewer.origin, target) * level_frame(middle, screen).affine_inverse(),
@@ -607,9 +608,10 @@ func straighten(primary: VRScreen, camera: Transform3D, place: Vector3, roll: fl
 	if absf(group.basis.z.dot(up)) < 0.999:
 		var level := up.cross(group.basis.z).normalized()
 		group_up = Basis(group.basis.z, level.signed_angle_to(group.basis.x, group.basis.z)) * up
+	var hang := ScreenPlacementController.hanging(main)
 	for screen in main.screens:
-		if screen == primary or not is_instance_valid(screen) or ScreenPlacementController.hangs_on_primary(main, screen): continue
-		if main.settings.grid_mode_enabled and screen.grid_mode: continue
+		if screen == primary or not is_instance_valid(screen) or screen in hang: continue
+		if main.settings.lays_out_grid() and screen.grid_mode: continue
 		var back: Vector3 = screen.global_basis.z.normalized()
 		if absf(back.dot(group_up)) > 0.999: continue
 		var right := group_up.cross(back).normalized()
@@ -646,6 +648,7 @@ func move_workspace(delta: Transform3D, reason: String, save := true, panels: Va
 		if is_instance_valid(panel): nodes.append(panel)
 	# Skip descendants of moved nodes: they inherit the same correction.
 	var primary: VRScreen = main.primary_screen
+	var hang := ScreenPlacementController.hanging(main) if loose != null else []
 	for node in nodes:
 		if not is_instance_valid(node): continue
 		var inherited := false
@@ -656,7 +659,7 @@ func move_workspace(delta: Transform3D, reason: String, save := true, panels: Va
 		var move: Variant = delta
 		if node not in main.screens:
 			if panels != null: move = panels
-		elif loose != null and node != primary and not ScreenPlacementController.hangs_on_primary(main, node):
+		elif loose != null and node != primary and node not in hang:
 			move = loose
 		node.global_transform = move * node.global_transform
 	if centre is Transform3D: centre = delta * centre
