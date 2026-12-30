@@ -49,8 +49,8 @@ func radius() -> float:
 		if primary.surface == current and primary.placement_radius > 0.0:
 			_radius = primary.placement_radius # Keep the arrangement's own sphere.
 		elif is_instance_valid(main.xr_camera):
-			var distance := primary.global_position.distance_to(main.xr_camera.global_position)
-			_radius = clampf(distance * curve_factor(main.settings.placement_grid_curve), 0.5, ReachLimit.max_surface_radius(distance))
+			var away := distance(primary)
+			_radius = clampf(away * curve_factor(main.settings.placement_grid_curve), 0.5, ReachLimit.max_surface_radius(away))
 		else:
 			_radius = 2.0
 		if primary.surface != current:
@@ -59,7 +59,7 @@ func radius() -> float:
 			primary.surface_inset = primary.panel_inset_now()
 	else:
 		if primary.on_surface(): _leave_surface(primary)
-		_radius = primary.get_cylinder_radius() if primary.curvature > 0 else (maxf(primary.global_position.distance_to(main.xr_camera.global_position), 1.0) if is_instance_valid(main.xr_camera) else 4.0)
+		_radius = primary.get_cylinder_radius() if primary.curvature > 0 else (maxf(distance(primary), 1.0) if is_instance_valid(main.xr_camera) else 4.0)
 	return _radius
 
 ## Half-height of the capsule's straight section: the primary's own height on
@@ -155,12 +155,37 @@ func _set_surface(screen: VRScreen, surface_shape: int, r: float, state: Diction
 func _leave_surface(screen: VRScreen) -> void:
 	_set_surface(screen, ScreenPlacementGrid.Shape.ORIGINAL, 0.0, {"y": 0.0, "on_cap": false, "straight": 0.0, "lat": 0.0})
 
+## The furthest from the centre a screen on this surface may be. The rows above and
+## below a tall primary on a cylinder grid lie on a slightly larger sphere.
+static func _furthest(r: float, straight_height: float) -> float:
+	return maxf(ReachLimit.MAX_SCREEN_DISTANCE, ScreenPlacementGrid.sphere_radius(r, straight_height)) + ReachLimit.SLACK
+
+## `centre`, brought along the surface towards the primary as far as it takes to be within
+## reach: the surface may go round behind the viewer further away than screens may be.
+func _within_reach(centre: Vector3, height: float, r: float, current: int, frame: Transform3D) -> Vector3:
+	var middle := WorkspaceStability.centre_of(main).origin
+	var state := _band_state(centre.y, height, r, current)
+	var most := _furthest(r, state.straight)
+	var away := func(point: Vector3) -> float:
+		var at := _band_state(point.y, height, r, current)
+		return middle.distance_to(frame * ScreenPlacementGrid.band_transform(point.x, point.y, at.info, r, at.straight).origin)
+	if away.call(centre) <= most: return centre
+	centre.x = _arc_delta(centre.x, r)
+	var near := 0.0
+	var far := 1.0
+	for i in 24:
+		var share := (near + far) * 0.5
+		if away.call(centre * share) <= most: near = share
+		else: far = share
+	return centre * near
+
 ## Put a screen's centre at surface coordinates of the grid.
 func _place(screen: VRScreen, centre: Vector3, current: int, r: float, frame := Transform3D()) -> void:
 	centre.y = ScreenPlacementGrid.clamp_sphere_centre_y(centre.y, screen.mesh_size.y * 0.5, r,
 		straight() if current == ScreenPlacementGrid.Shape.CYLINDER else 0.0)
 	# The primary is laid in the grid frame it defined before the change.
 	if frame == Transform3D(): frame = anchor()
+	if screen != main.primary_screen: centre = _within_reach(centre, screen.mesh_size.y, r, current, frame)
 	var state := _band_state(centre.y, screen.mesh_size.y, r, current)
 	var pose := frame * ScreenPlacementGrid.band_transform(centre.x, centre.y, state.info, r, state.straight)
 	_set_surface(screen, current, r, state)
@@ -188,6 +213,7 @@ func surface_preview(centre: Vector3, size: Vector2, curvature := -1) -> Diction
 	var h := straight() if current == ScreenPlacementGrid.Shape.CYLINDER else 0.0
 	if curvature < 0: curvature = main.primary_screen.curvature if main.primary_screen else 2
 	centre.y = ScreenPlacementGrid.clamp_sphere_centre_y(centre.y, size.y * 0.5, r, h)
+	centre = _within_reach(centre, size.y, r, current, anchor())
 	var state := _band_state(centre.y, size.y, r, current)
 	var pose := anchor() * ScreenPlacementGrid.band_transform(centre.x, centre.y, state.info, r, state.straight)
 	if curvature < 2:
@@ -341,19 +367,86 @@ func set_curve(percent: int) -> void:
 	var primary: VRScreen = main.primary_screen
 	if primary == null or not ScreenPlacementGrid.single_surface(current) or primary.surface != current: return
 	finish()
+	var from := primary.placement_radius
+	var away := distance(primary)
+	if from >= ReachLimit.MAX_SCREEN_DISTANCE - 0.001 and away > 0.0:
+		# At the limit it isn't what the slider asked for: bend it from what that was.
+		var loosest := minf(away * LOOSEST_CURVE, ReachLimit.uncapped_surface_radius(away))
+		from = maxf(from, loosest * curve_factor(old) / LOOSEST_CURVE)
+	var widest := minf(maxf(primary.placement_radius, ReachLimit.max_surface_radius(away)), ReachLimit.MAX_SCREEN_DISTANCE)
+	_bend(clampf(from * curve_factor(main.settings.placement_grid_curve) / curve_factor(old), 0.5, widest))
+
+## A layout saved when the surface could be wider than screens may be far away
+## is laid on the widest one there is now.
+func limit_radius() -> void:
+	var primary: VRScreen = main.primary_screen
+	if primary == null or not ScreenPlacementGrid.single_surface(shape()) or primary.surface != shape(): return
+	if primary.placement_radius > ReachLimit.MAX_SCREEN_DISTANCE: _bend(ReachLimit.MAX_SCREEN_DISTANCE)
+
+func _bend(new_radius: float) -> void:
+	var primary: VRScreen = main.primary_screen
+	var current := shape()
 	var centres := {}
+	_radius_key = []
 	for screen in main.screens:
 		if screen != primary and is_instance_valid(screen) and screen.surface == current: centres[screen] = screen_centre(screen)
-	var widest := primary.placement_radius
-	if is_instance_valid(main.xr_camera):
-		widest = maxf(widest, ReachLimit.max_surface_radius(primary.global_position.distance_to(main.xr_camera.global_position)))
-	primary.placement_radius = clampf(primary.placement_radius * curve_factor(main.settings.placement_grid_curve) / curve_factor(old), 0.5, widest)
+	primary.placement_radius = new_radius
 	_radius_key = []
 	var r := radius()
 	primary.surface_inset = primary.panel_inset_now()
 	primary.apply_curvature()
 	for screen in centres: _place(screen, centres[screen], current, r)
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
+
+## A screen restored from a surface of another radius: it keeps its grid position
+## on the present one.
+func refit(screen: VRScreen) -> void:
+	var primary: VRScreen = main.primary_screen
+	var current := shape()
+	if screen == primary or primary == null or not screen.on_surface() or screen.surface != current: return
+	var r := radius()
+	if absf(screen.placement_radius - r) < 0.001: return
+	var was := primary.placement_radius
+	primary.placement_radius = screen.placement_radius
+	_radius_key = []
+	var centre := screen_centre(screen)
+	primary.placement_radius = was
+	_radius_key = []
+	_place(screen, centre, current, r)
+
+## Brings a screen on the surface that is out of reach back along it. False: it isn't on it.
+func keep_in_reach(screen: VRScreen) -> bool:
+	if screen == main.primary_screen or main.primary_screen == null: return false
+	if not screen.on_surface() or screen.surface != shape() or main.primary_screen.surface != shape(): return false
+	if distance(screen) > _furthest(radius(), straight()): _place(screen, screen_centre(screen), shape(), radius())
+	return true
+
+## How near and far the primary can be for the screens on the surface, which go
+## with it as one piece, to stay within reach. `starts`: where they were with it at `held`.
+func carry_limits(held: Transform3D, starts: Dictionary) -> Vector2:
+	var limits := Vector2(0.0, INF)
+	if not ScreenPlacementGrid.single_surface(shape()): return limits
+	var most := _furthest(radius(), straight())
+	for screen in starts:
+		if not is_instance_valid(screen) or not screen.on_surface(): continue
+		var from: Vector3 = held.orthonormalized().affine_inverse() * starts[screen].origin
+		var room := sqrt(maxf(most * most - from.x * from.x - from.y * from.y, 0.0))
+		limits = Vector2(maxf(limits.x, from.z - room), minf(limits.y, from.z + room))
+	return limits if limits.x <= limits.y else Vector2(0.0, INF)
+
+## The move that brings the screens held together by the grip within reach, as one piece.
+func group_correction(held: Array) -> Vector3:
+	var middle := WorkspaceStability.centre_of(main).origin
+	var most := _furthest(radius(), straight()) if ScreenPlacementGrid.single_surface(shape()) else ReachLimit.MAX_NEIGHBOUR_DISTANCE
+	var moved := Vector3.ZERO
+	for i in 40:
+		var worst := Vector3.ZERO
+		for screen: VRScreen in held:
+			var offset := screen.global_position + moved - middle
+			if offset.length() > maxf(worst.length(), most): worst = offset
+		if worst == Vector3.ZERO: break
+		moved -= worst.normalized() * (worst.length() - most + 0.001)
+	return moved
 
 ## Put a screen onto the current grid surface where it already is, or take it
 ## off a surface it no longer belongs to.
@@ -378,10 +471,6 @@ func reshape() -> void:
 			adhere(screen)
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
 
-## Every screen on the surface was scaled with it: read its radius again.
-func surface_resized() -> void:
-	_radius_key = []
-
 ## The primary was moved. With nothing else on the surface yet, re-centre the
 ## surface on the viewer at the primary's new distance.
 func primary_released() -> void:
@@ -400,10 +489,10 @@ func primary_released() -> void:
 	radius()
 	if primary.surface != keep: primary.apply_curvature()
 
-## A screen's own distance from the viewer, in metres.
+## A screen's own distance in metres, from the centre of the workspace.
 func distance(screen: VRScreen) -> float:
 	if not is_instance_valid(main.xr_camera): return 0.0
-	return screen.global_position.distance_to(main.xr_camera.global_position)
+	return screen.global_position.distance_to(WorkspaceStability.centre_of(main).origin)
 
 ## The user took hold of `screen` with the grip: it leaves the grid until it is
 ## dragged with the trigger again. The primary never does: the grid is laid out

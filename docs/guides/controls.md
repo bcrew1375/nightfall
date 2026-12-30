@@ -15,10 +15,21 @@ app shortcuts to that hand. PCVR games use their own bindings.
   alone, with your hand, and it stays at the angle you leave it. With Grid Mode
   on, the main screen takes the screens on the grid with it. With hand
   tracking, pinch the bar with the middle finger instead of the index finger.
+- Drag a corner handle with the trigger or the grip to resize a screen.
 - While you hold a screen by a bar, push that hand's thumbstick up or down to
   move it 0.1 m further or nearer; hold it to keep going. By a corner, it makes
   the screen larger or smaller. The arrows by the number show when it can. It
   doesn't change the distance of a screen on the grid, which the grid decides.
+- The label of a screen held by a bar shows how far away it is and in which
+  direction, such as "7.0 m, 35° right · 5° up"; by a corner, its width. Note the
+  width, distance and direction of each screen to be able to set them up again.
+  They are measured from where you last recentred (the Meta button, or holding
+  left ☰), so leaning or walking about doesn't change them. Pin takes that point
+  along with you. No screen goes further than 10 m from it.
+- Where two screens overlap, the nearer one is in front. If they are within half a
+  metre of each other, it is the main screen, then the others from left to right
+  as on your desktop, then browser windows. The pointer takes the one in front, and
+  a grab bar can't be used where its edge of the screen is covered.
 - A second grab bar sits between a screen and the controls that open above it. It
   does the same as the one below, for when another screen covers that one. It is
   hidden while a menu is open there.

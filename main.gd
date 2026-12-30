@@ -2037,6 +2037,8 @@ func add_screen(monitor_id: StringName, real_x_hint: float = INF, with_stereo: b
 			var rotated_near_offset = s.global_transform.basis * near_offset
 			s.global_position = anchor - rotated_near_offset
 			_face_camera(s, cam_pos, false)
+		# Beside a wide one far away that may be out of reach.
+		if state_manager and not settings.grid_mode_enabled: state_manager.keep_in_reach(s)
 	screen_manager.create_corner_handles_for(s)
 	screen_shortcuts.setup_screen(s)
 	screen_manager.create_bezel_for(s)
@@ -3417,6 +3419,7 @@ func _reposition_screen_and_ui(use_cam_yaw: bool = true):
 	main_screen.own_turn = Quaternion.IDENTITY
 	if use_cam_yaw:
 		main_screen.rotation.y = atan2(-cam_fwd.x, -cam_fwd.z)
+	if workspace_stability: workspace_stability.set_centre(xr_camera.global_transform)
 	main_screen.apply_curvature()
 	# get_cylinder_radius() is camera-position-derived, so any screen curved before
 	# this point (e.g. _init_post_xr()'s early best-effort pass, which isn't gated on

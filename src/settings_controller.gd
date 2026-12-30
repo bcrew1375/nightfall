@@ -3033,6 +3033,7 @@ func _apply_preset_positions_to_screens():
 				var fr: Array = data.get("free_rot", [s.rotation.x, s.rotation.y, s.rotation.z])
 				s.position = Vector3(fp[0], fp[1], fp[2])
 				s.rotation = Vector3(fr[0], fr[1], fr[2])
+				if main.get("state_manager") != null and main.state_manager.has_method("keep_in_reach"): main.state_manager.keep_in_reach(s)
 	# Primary itself is deliberately never repositioned above (it's the free-
 	# mode anchor everything else is placed relative to) - but Godot's
 	# CollisionObject3D only pushes a node's transform to PhysicsServer3D on

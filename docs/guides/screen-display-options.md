@@ -62,8 +62,7 @@ to face the user and lean sideways as far as the head does (under 3° counts as
 level), at the height and up/down angle they are. That also takes out a sideways
 twist given to a screen with the grip.
 It also puts the menu and keyboard back at their usual places. Both keep the
-screens' size and distance; only a screen left far off comes back to
-eye level.
+screens' size and distance, measured from where the user last did either.
 Invalid/unavailable origin transforms are not guessed. Longer-term physical
 headset relocalisation still needs monitoring.
 

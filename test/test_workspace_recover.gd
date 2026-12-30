@@ -43,6 +43,7 @@ class FakeMain extends Node3D:
 	var virtual_keyboard = null
 	var state_manager = null
 	var workspace_follow = null
+	var native_xr_renderer = null
 	var xr_origin: Node3D
 	var environment_manager = null
 	var placement_grid = null
@@ -86,8 +87,24 @@ func _wake_after_restore(saved: float, width: float, usual: float) -> float:
 	assert(is_equal_approx(stability.reset_target(), WorkspaceStability.reset_distance(width)))
 	stability.bring_restored_into_view(usual, 8.0)
 	assert(stability.reset_target() == 8.0)
+	# A reset leaves a close screen as near as it is, but brings one in the head back out.
+	for case in [[0.4, 0.4], [0.2, 8.0]]:
+		screen.global_transform = Transform3D(Basis(), Vector3(0, 0, -case[0]))
+		assert(is_equal_approx(stability._reset_place(screen, Vector3.ZERO, Vector3.UP).x, case[1]), str(case))
 	main.free()
 	return distance
+
+## Tracking that comes back, or a head that jumps, has the screens checked; moving about doesn't.
+func _test_watch_tracking() -> void:
+	var main := FakeMain.new()
+	var near := Transform3D(Basis(), Vector3(0, 1.6, 0))
+	for case in [[near, near.translated(Vector3(0.3, 0, 0)), ""], [near, near.translated(Vector3(0, 0, 1.4)), "relocating"], [null, near, "tracking returned"]]:
+		var stability := WorkspaceStability.new(main)
+		stability._watch_tracking(near)
+		assert(stability._wake_check_at == 0)
+		for head in [case[0], case[1]]: stability._watch_tracking(head)
+		assert(stability._wake_check_reason == case[2] and (stability._wake_check_at > 0) == (case[2] != ""), str(case))
+	main.free()
 
 ## A screen at `pos` facing the point `toward` (its +Z faces the viewer).
 func _screen(pos: Vector3, toward: Vector3) -> Transform3D:
@@ -160,6 +177,11 @@ func _check_level() -> void:
 	assert(ahead.is_equal_approx(Vector3(0, -sin(deg_to_rad(40.0)), -cos(deg_to_rad(40.0)))))
 
 func _run():
+	_test_watch_tracking()
+	_test_tilted_reset()
+	_test_recentre_round_it()
+	_test_restored_far_off()
+	_test_process()
 	_check_quick_move()
 	_check_level()
 	var camera := Transform3D(Basis.IDENTITY, Vector3(0, 1.6, 0))  # looking down -Z
@@ -196,6 +218,7 @@ func _run():
 	assert(is_equal_approx(_wake_after_restore(8.0, 2.24, 2.0), 2.0))
 	assert(is_equal_approx(_wake_after_restore(8.0, 2.24, 0.0), 2.16))
 	_test_recentre()
+	await _test_unreported_recentre()
 	_test_own_turns()
 	_test_loose_beside_grid()
 	_test_hold_menu()
@@ -279,16 +302,15 @@ func _test_recentre() -> void:
 	assert(stability._reset_place(node, Vector3.ZERO, lean * Vector3.UP).is_equal_approx(place))
 	# Straightened again and again with the head shifting, it doesn't creep away.
 	node.global_transform = aimed
-	stability._note_placed(node, 8.0)
 	for i in 20:
 		var viewer := Transform3D(Basis(Vector3.UP, 0.8 if i % 2 == 0 else -0.8), Vector3(0.07 if i % 2 == 0 else -0.07, 0, 0.05))
+		stability.centre = Transform3D(Basis(), viewer.origin) if i == 0 else stability.centre
+		if i == 0: node.global_position = viewer.origin + aimed.origin
 		var spot := stability._reset_place(node, viewer.origin, Vector3.UP)
 		stability.move_workspace(WorkspaceStability.reset_delta(node.global_transform, viewer, spot.x, spot.y, spot.z), "test", false)
-		assert(absf(node.global_position.distance_to(viewer.origin) - 8.0) < 0.01, str(node.global_position))
-	# Moved by hand, or walked away from, it is measured afresh.
-	assert(stability.held_distance(node, 9.0) == 9.0)
-	node.global_position += Vector3(0, 0, -0.2)
-	assert(stability.held_distance(node, 8.2) == 8.2)
+		stability.set_centre(viewer)
+		assert(absf(node.global_position.distance_to(viewer.origin) - 8.0) < 0.001, str(node.global_position))
+	stability.centre = null
 	# Lost far overhead, it comes back upright at eye level.
 	node.global_position = Vector3(0, 30, -1)
 	assert(stability._reset_place(node, Vector3.ZERO, Vector3.UP).is_equal_approx(Vector3(8, 0, 0)))
@@ -296,8 +318,6 @@ func _test_recentre() -> void:
 	node.global_transform = Transform3D(Basis(), Vector3(0, 0, -0.6))
 	assert(stability._reset_place(node, Vector3.ZERO, Vector3.UP).is_equal_approx(Vector3(0.6, 0, 0)))
 	fake.free()
-	# Having walked off, it is as far away as it was from there.
-	assert(is_equal_approx(WorkspaceStability.recentre_distance(Vector3(0, 1.2, -8), Vector3(0, 1.2, 0), Vector3(0, 1.2, -3)), 5.0))
 	# The headset's own correction: the screen stays where it is in the room.
 	var head := _flat(30, 0.4, 1.2, 0.3)
 	var shift := _flat(25, 0.5, 0, 0.2)
@@ -472,11 +492,148 @@ func _test_hold_menu() -> void:
 	for screen in main.screens: assert(screen.own_turn == Quaternion.IDENTITY)
 	assert(saved.saves == 1 and main.placed_ui == 1 and not main._ui_has_saved_offset, "Saved, with the menu at its usual place")
 	assert(keyboard.resets == 3 and main.composition_toast.shown == "Screens reset")
-	assert(stability.held_distance(main.primary_screen, 5.2) == 5.0, "Its distance is remembered")
+	assert(stability.centre.is_equal_approx(WorkspaceStability.level_viewer(main.xr_camera.global_transform)), "Measured from here now")
 	# Without a headset nothing happens.
 	main.is_xr_active = false
 	stability.reset_to_viewer()
 	assert(saved.saves == 1)
+	main.free()
+
+func _workspace() -> FakeMain:
+	var main := FakeMain.new()
+	root.add_child(main)
+	main.xr_origin = Node3D.new()
+	main.add_child(main.xr_origin)
+	main.xr_camera = Camera3D.new()
+	main.add_child(main.xr_camera)
+	main.ui_panel_3d = Node3D.new()
+	main.add_child(main.ui_panel_3d)
+	main.settings.grid_mode_enabled = false
+	for i in 2:
+		var screen := BareScreen.new()
+		screen.main = main
+		main.add_child(screen)
+		main.screens.append(screen)
+	main.primary_screen = main.screens[0]
+	return main
+
+## With the headset's space tilted, Reset does what it does in a level one.
+func _test_tilted_reset() -> void:
+	var results := []
+	for lean: Basis in [Basis(), Basis(Vector3.RIGHT, -0.5)]:
+		var main := _workspace()
+		var tilt := Transform3D(lean, Vector3.ZERO)
+		var camera := Transform3D(Basis(Vector3.UP, 0.7), Vector3(0.2, 1.2, 0.1))
+		main.xr_camera.global_transform = tilt * camera
+		for i in 2:
+			main.screens[i].global_transform = tilt * WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, -0.8 * i), camera.origin), 5.0)
+		main.ui_panel_3d.global_transform = tilt * Transform3D(Basis(), Vector3(0, 1, -1.5))
+		var stability := WorkspaceStability.new(main)
+		stability._up = lean * Vector3.UP
+		stability.chosen_distance = 5.0
+		stability.reset_to_viewer()
+		results.append((main.screens + [main.ui_panel_3d]).map(func(node): return tilt.affine_inverse() * node.global_transform))
+		main.free()
+	assert(results[0][0].is_equal_approx(WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, 0.7), Vector3(0.2, 1.2, 0.1)), 5.0)))
+	for i in 2: assert(results[0][i].is_equal_approx(results[1][i]), "Screen %d: %s, level: %s" % [i, results[1][i], results[0][i]])
+
+## A layout saved far from where the viewer is now comes to them whole; one they are
+## only some way from stays where it is in the room.
+func _test_restored_far_off() -> void:
+	for off in [0.0, 3.0, 15.0, 25.0, 60.0]:
+		var main := _workspace()
+		main.state_manager = FakePlacedState.new(main)
+		var eyes := Vector3(0.2, 1.2, 0.1)
+		main.xr_camera.global_position = eyes
+		var middle := eyes + Vector3(0, 0, -off)
+		var turn := Basis(Vector3.UP, -0.5)
+		main.screens[0].global_transform = Transform3D(Basis(), middle + Vector3(0, 0, -8))
+		main.screens[1].global_transform = Transform3D(turn, middle + turn * Vector3(0, 0, -6))
+		var stability := WorkspaceStability.new(main)
+		stability.restore_centre([middle.x, middle.y, middle.z, 0.0, 0.0, 0.0, 1.0])
+		stability.bring_restored_into_view(8.0)
+		for i in 2: assert(absf(main.screens[i].global_position.distance_to(stability.centre.origin) - 8.0 + 2.0 * i) < 0.001, "The numbers stay")
+		assert(stability.centre.origin.distance_to(middle if off < 12.0 else eyes) < 0.001, "%s: %s" % [off, stability.centre])
+		assert(main.screens[0].global_position.distance_to(eyes) <= 20.0)
+		main.free()
+
+class Room extends RefCounted:
+	var holding := false
+	var recentred := 0
+	func is_holding_screen() -> bool: return holding
+	func recenter() -> void: recentred += 1
+
+class Follow extends RefCounted:
+	var rebased := 0
+	func rebase() -> void: rebased += 1
+
+## Recentring looking up tilts the screens but not the menu, which only comes round.
+## A 3D room that holds the screens recentres itself instead; a held screen is left alone.
+func _test_recentre_round_it() -> void:
+	for case in ["", "room", "held"]:
+		var main := _workspace()
+		main.environment_manager = Room.new()
+		main.environment_manager.holding = case == "room"
+		main.workspace_follow = Follow.new()
+		if case == "held": main.grabbed_node = main.screens[1]
+		var eyes := Vector3(0, 1.2, 0)
+		for i in 2: main.screens[i].global_transform = WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.UP, -0.8 * i), eyes), 5.0)
+		main.ui_panel_3d.global_transform = Transform3D(Basis(), Vector3(0, 1, -1.5))
+		var before := (main.screens + [main.ui_panel_3d]).map(func(node): return node.global_transform)
+		var stability := WorkspaceStability.new(main)
+		var turned := _flat(40, 0, 0, 0)
+		stability._recentre(Transform3D(), turned, Transform3D(Basis(Vector3.RIGHT, 0.4), eyes))
+		var after := (main.screens + [main.ui_panel_3d]).map(func(node): return node.global_transform)
+		if case == "":
+			assert(after[0].is_equal_approx(WorkspaceStability.gaze_pose(Transform3D(Basis(Vector3.RIGHT, 0.4), eyes), 5.0)))
+			assert(absf(after[1].origin.distance_to(eyes) - 5.0) < 0.001 and after[1].origin.y > 2.0, "The other goes up with it")
+			assert(stability.centre.is_equal_approx(Transform3D(Basis(), eyes)), "Measured from here now")
+			assert(after[2].basis.y.is_equal_approx(Vector3.UP), "The menu stays level: %s" % after[2])
+			assert(is_equal_approx(after[2].origin.y, 1.0) and absf(Vector2(after[2].origin.x, after[2].origin.z).length() - 1.5) < 0.001)
+		else: assert(after == before, case)
+		if case == "room": assert(stability.centre.is_equal_approx(Transform3D(Basis(), eyes)), "What it doesn't hold is measured from here")
+		if case == "held": assert(stability.centre == null)
+		assert(main.environment_manager.recentred == int(case == "room"))
+		assert(main.workspace_follow.rebased == int(case != "held"))
+		main.free()
+
+class Runtime extends RefCounted:
+	var renderer = self
+	var changes := []
+	func consume_reference_space_changes() -> Array:
+		var now := changes
+		changes = []
+		return now
+
+## Every frame: a save that is due, and the changes of origin the runtime reports,
+## one after another. What a tilted one did to up is known to the next Reset.
+func _test_process() -> void:
+	var main := _workspace()
+	var saved := FakeState.new()
+	main.state_manager = saved
+	var stability := WorkspaceStability.new(main)
+	stability._save_at = 1
+	stability.process()
+	stability.process()
+	assert(saved.saves == 1)
+	var runtime := Runtime.new()
+	main.native_xr_renderer = runtime
+	var one := _flat(20, 0.3, 0, 0.1)
+	var two := _flat(-50, 0, 0, 0.4)
+	runtime.changes = [{"space": "local_floor", "valid": true, "previous_from_new": one},
+		{"space": "view", "valid": true, "previous_from_new": two}, {"space": "local_floor", "valid": false},
+		{"space": "local_floor", "valid": true, "previous_from_new": two}]
+	stability.process()
+	assert(stability._has_pending and stability._pending.is_equal_approx(one * two))
+	assert(stability._pending_reversed.is_equal_approx(one.affine_inverse() * two.affine_inverse()))
+	var tilted := Transform3D(Basis(Vector3.RIGHT, 0.6), Vector3(0, 0.1, 0.2))
+	stability._pending = tilted.affine_inverse()
+	stability._pending_reversed = tilted
+	stability._head_before = tilted * _flat(0, 0, 1.2, 0)
+	stability._has_head_before = true
+	stability._settle_pending(_flat(0, 0, 1.2, 0))
+	assert(stability._reports_reversed and stability._pending_reversed == Transform3D.IDENTITY)
+	assert(stability._up.is_equal_approx(tilted.basis.inverse() * Vector3.UP), str(stability._up))
 	main.free()
 
 func _recentre_from(head: Transform3D, screen: Transform3D, waking: bool, gaze := Transform3D.IDENTITY) -> Transform3D:
@@ -500,6 +657,7 @@ func _shifted(origin: Transform3D, head: Transform3D, screen: Transform3D, wakin
 	main.screens.append(node)
 	node.global_transform = screen
 	var stability := WorkspaceStability.new(main)
+	stability.centre = Transform3D(Basis(), Vector3(0, 1.2, 0))
 	if waking: stability.note_resumed()
 	var reported := origin.affine_inverse()
 	stability._pending = reported
@@ -514,3 +672,81 @@ func _shifted(origin: Transform3D, head: Transform3D, screen: Transform3D, wakin
 	var result := node.global_transform
 	main.free()
 	return result
+
+## Gives the head poses a test wants, as the headset would.
+class Headed extends WorkspaceStability:
+	var at: Variant = null
+	func _head_pose() -> Variant: return at
+
+func _head(yaw: float, x := 0.0, z := 0.0, pitch := 0.0) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(pitch)), Vector3(x, 1.2, z))
+
+## The Quest doesn't report every recentre. The head is then at the origin from one frame to
+## the next; the main screen goes straight ahead all the same, wherever it had been put.
+func _test_unreported_recentre() -> void:
+	var landed := func(earlier: Transform3D, before: Transform3D, after: Transform3D, step := 0.0083) -> bool:
+		return WorkspaceStability.landed_on_origin(earlier, before, after, 0.0083, step)
+	var here := _head(0, 0.0001, 0.0002, 9)
+	# As recorded on a Quest 3: from 27 degrees, 2.4 and half a degree off.
+	assert(landed.call(_head(-26.8, 0.035, -0.004), _head(-26.79, 0.035, -0.004), _head(0.02, -0.0001, 0.0001)))
+	assert(landed.call(_head(-2.35, 0.002, 0.002), _head(-2.35, 0.002, 0.002), here))
+	assert(landed.call(_head(-0.53, 0.001, 0.001), _head(-0.53, 0.001, 0.001), here))
+	assert(landed.call(_head(0, 0.3), _head(0, 0.3), here), "aside, facing the same way")
+	# A head that moves there, or jumps elsewhere, or a frame that took long, isn't one.
+	assert(not landed.call(here, here, here))
+	assert(not landed.call(_head(6), _head(3), here), "turning through it")
+	assert(not landed.call(_head(0, 0.04), _head(0, 0.02), here), "moving through it")
+	assert(not landed.call(_head(0.21), _head(0.2), here), "too little")
+	assert(not landed.call(_head(30), _head(30), _head(3)), "jumped, not onto it")
+	assert(not landed.call(_head(30), _head(30), _head(0, 0.05)), "jumped beside it")
+	assert(not landed.call(_head(10), _head(10), here, 0.1), "a head can turn that in a tenth of a second")
+	assert(not WorkspaceStability.landed_on_origin(_head(30), _head(30), here, 0.0, 0.0083))
+	for case in ["quiet", "late report", "tilted", "waking", "held"]:
+		var main := _workspace()
+		main.state_manager = FakeState.new()
+		var runtime := Runtime.new()
+		main.native_xr_renderer = runtime
+		var stability := Headed.new(main)
+		stability.centre = Transform3D(Basis(), Vector3(0, 1.2, 0))
+		# Put 20 degrees to the left by the grip, 10 m away.
+		var left := WorkspaceStability.gaze_pose(_head(20, 0, 0, 9), 10.0)
+		main.primary_screen.global_transform = left
+		main.primary_screen.own_turn = Quaternion(Vector3.UP, 0.01)
+		main.screens[1].global_transform = WorkspaceStability.gaze_pose(_head(-77), 10.0)
+		var apart: Transform3D = main.primary_screen.arranged_transform().affine_inverse() * main.screens[1].global_transform
+		if case == "held": main.grabbed_node = main.primary_screen
+		var before := _head(-25, 0.03, 0.0, 40.0 if case == "tilted" else 5.0)
+		var after := _head(0, 0, 0, 0.0 if case == "tilted" else 5.0)
+		for i in 4:
+			stability.at = before * Transform3D(Basis(Vector3.UP, 0.00001 * i), Vector3.ZERO)
+			if case == "waking" and i == 3: stability.note_resumed()
+			stability.process()
+			assert(main.primary_screen.global_transform == left)
+			await process_frame
+			OS.delay_usec(8000)
+		stability.at = after
+		if not stability._head_times.is_empty(): stability._head_times[-1] = Time.get_ticks_usec() - 8000
+		stability.process()
+		if case in ["waking", "held"]:
+			assert(main.primary_screen.global_transform == left, case)
+			main.free()
+			continue
+		if case == "late report":
+			await process_frame
+			stability.process()
+			runtime.changes = [{"space": "local_floor", "valid": true, "previous_from_new": WorkspaceStability.change_from_heads(before, after).affine_inverse()}]
+			stability.process()
+			assert(not stability._has_pending)
+		var expected := WorkspaceStability.gaze_pose(after, 10.0)
+		assert(main.primary_screen.global_position.distance_to(expected.origin) < 0.01, "%s %s" % [case, main.primary_screen.global_position])
+		assert(main.primary_screen.global_basis.is_equal_approx(expected.basis) and main.primary_screen.own_turn == Quaternion.IDENTITY)
+		assert((main.primary_screen.global_transform.affine_inverse() * main.screens[1].global_transform).origin.distance_to(apart.origin) < 0.02, case)
+		assert(stability.centre.is_equal_approx(Transform3D(Basis(), Vector3(0, 1.2, 0))))
+		assert(WorkspaceStability.is_tilted(Transform3D(Basis(Quaternion(Vector3.UP, stability._up)), Vector3.ZERO)) == (case == "tilted"), case)
+		# Once: the head goes on from there.
+		var there: Transform3D = main.primary_screen.global_transform
+		for i in 3:
+			stability.at = _head(0.01 * i, 0, 0, 5)
+			stability.process()
+		assert(main.primary_screen.global_transform == there)
+		main.free()

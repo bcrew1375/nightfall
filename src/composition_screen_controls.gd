@@ -133,7 +133,7 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 		var rect := grab_strip_rect(screen.mesh_size, screen.grab_bar_arc_y(), surface_size, margin)
 		strip.position = rect.position
 		strip.scale = rect.size / Vector2(ScreenShortcutBar.COMP_VIEWPORT_SIZE)
-		strip.visible = grab_visible
+		strip.visible = grab_visible and not _is_hidden(screen, 0.0, screen.grab_bar_arc_y())
 	var pixel_size := maxi(1, roundi(CORNER_ATLAS_WIDTH * corner_size / surface_size.x))
 	var vertical_inset := roundi((margin - corner_size) * CORNER_ATLAS_WIDTH / surface_size.x)
 	for i in range(screen.comp_corner_rects.size()):
@@ -144,13 +144,21 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 		rect.position = Vector2(
 			0 if i % 2 == 0 else CORNER_ATLAS_WIDTH - pixel_size,
 			vertical_inset if i < 2 else viewport_height - pixel_size - vertical_inset)
-		rect.visible = artwork_visible
+		rect.visible = artwork_visible and not _is_hidden(screen,
+			screen.mesh_size.x * (-0.5 if i % 2 == 0 else 0.5), screen.mesh_size.y * (0.5 if i < 2 else -0.5))
 	if menu:
 		menu.update(screen, surface_size, margin, browser_visible)
 	if side_bars: side_bars.draw(viewport, surface_size, margin)
 	if _scene_root and _scene_root.get("placement_grid") != null:
 		_scene_root.placement_grid.update_composition_guide(screen, surface_size)
 	_set_layer_active(layer, active)
+
+## Whether a control `x` across from the screen's middle and `y` up is covered by a screen
+## in front. All controls are drawn over all screens, and the one in hand always shows.
+func _is_hidden(screen: VRScreen, x: float, y: float) -> bool:
+	if _scene_root == null or not screen.is_inside_tree() or _scene_root.get("xr_camera") == null: return false
+	if _scene_root.get("grabbed_node") == screen or _scene_root.get("grabbed_corner_screen") == screen: return false
+	return ScreenOrder.control_hidden(_scene_root, screen, screen.to_global(SideGrabBars.surface_point(screen, x, y)))
 
 ## Lays the controls layer over the screen, following its curve.
 func _fit_layer(screen: VRScreen, surface_size: Vector2) -> void:

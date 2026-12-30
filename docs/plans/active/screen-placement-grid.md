@@ -402,7 +402,8 @@ moved without the others.
   angle to the viewer. Growing in its own plane, one taken from 3.1 m to four
   times as wide on 2026-12-29 ended up 7 m away and 56 degrees askew, and Text
   Smoothing, which goes by a screen that faces the viewer, did nothing on it. On a
-  grid the opposite corner stays put as before. Not yet tried in the headset.
+  grid the opposite corner stays put as before. Confirmed on a Quest 3 on
+  2026-12-29.
 - **Limits:** no closer than 1 m. Its shorter side is at least 9/64 of its
   distance (a 16:9 screen is then a quarter as wide as it is far away, 14 degrees)
   and its longer side at most four times it: larger than the view, on request, with
@@ -411,7 +412,7 @@ moved without the others.
   past one stays as it is and can only be brought back towards it. For a while a
   screen could be pulled in to 0.3 m, as a fixed 1 m minimum pushed closer ones
   away as soon as they were dragged. The least width at any distance, 0.6 m or 0.4 m high, is the original one. On a
-  grid, the grid still decides the distance. Not yet tried in the headset.
+  grid, the grid still decides the distance. Confirmed on a Quest 3 on 2026-12-29.
 - **Grip:** the grip on a grab bar moves one screen freely, as one piece with the
   hand, twist included, and it stays at the angle it is left. It moves
   alone and leaves the grid until it is dragged with the trigger, or the shape
@@ -458,9 +459,44 @@ moved without the others.
 - **The primary carries the others** when it is dragged with the trigger, as
   before. A Move Together switch (+ Add menu) could turn that off for a day; the
   grip made it unnecessary. A click on the bar without moving changes nothing.
-- **Reach:** a screen can be dragged or set up to 10 m away. One slid along the
-  grid can be up to 20 m away: beside a 14 m screen at 10 m, its middle is about
-  15 m off.
+- **Fixed centre:** distances, directions and limits are measured from
+  `WorkspaceStability.centre`, not the head, so the same numbers put a screen in
+  the same place however the viewer leans or walks meanwhile. The user wants to
+  be able to set up a layout again from its numbers if the settings are lost. The
+  centre is where the eyes were at the start or the last recentre (Meta, left ☰ or
+  the menu's default positions), and which way was ahead. Whatever moves the whole
+  workspace takes it along (Pin, a changed tracking origin, screens brought back
+  into view), so the numbers survive those too. Dragging and resizing go round it. It is
+  saved with the layout; an older layout is taken to have been laid out round
+  whoever its main screen faces. The menu, the keyboard and rendering still go by
+  the head. A layout loaded with its main screen over 20 m from the viewer, as
+  after the headset moved its origin, comes to them whole. Accepted
+  in the headset (2026-12-30), but for that last case, which only tests cover.
+- **Unreported recentres:** Horizon OS doesn't report every recentre to the app
+  (three in a row were missed on a Quest 3). `_notice_recentre()` sees them in the
+  head: almost still, then from one frame to the next exactly at the origin. One
+  that turns the view by under half a degree and moves it under 5 mm can't be told
+  from that, so a main screen dragged aside just before stays there.
+- **Which is in front:** `ScreenOrder`. The headset draws whole layers over one
+  another, nearest first, and went by the head: two screens both 10 m away kept
+  swapping as it moved. Now it is the distance from the centre, and within 0.5 m
+  the list: the main screen, monitors from left to right, browser windows. Two
+  that cross still do; the user is fine with that. The pointer takes the screen in
+  front too, not the surface it meets first. Controls are drawn over all screens and
+  their bars win within 0.5 m, so that a screen above the main one keeps its lower
+  bar; but not a bar whose edge of the picture (a tenth of its height in) is covered.
+  That one is neither drawn nor taken, and the rim of it that sticks out doesn't keep
+  the side bars or the menu of the one in front away. The menu above a screen isn't hidden if a
+  screen is moved over it while it is open.
+- **Reach:** no screen goes further than 10 m from the centre, nor is a cylinder or
+  sphere wider than that: it grew with the distance, to 28 m for a primary 10 m
+  away, and a screen beside a 14 m wide one ended up 12.3 m away. Grid Curve is
+  otherwise unchanged. An older layout is laid on the 10 m surface at the same grid
+  positions. A screen slid round behind stops where the surface passes 10 m. The
+  screens on the grid stay one piece: the primary stops when one of them would be
+  too far, and the grip brings the whole piece nearer. Two exceptions: the Original
+  grid's own slots (up to 20 m), and the rows above and below a tall primary on a
+  cylinder (10.8 m for one 8 m tall, 10 m away).
 
 The snap speeds (0.25 and 0.45 m/s) are unchanged. On a Quest 3 on 2026-12-28 the
 user had to move slowly to snap, but it didn't feel unnatural. If that changes,

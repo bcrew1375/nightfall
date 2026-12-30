@@ -213,6 +213,40 @@ func _init() -> void:
 	var on_beyond := _aim(hand_at, beyond.origin)
 	assert(ScreenGrab.new(beyond, beyond.origin, on_beyond, VIEWER).pose(on_beyond, VIEWER, 1.0, 10.0).is_equal_approx(beyond))
 
+	# Nor by the grip. Pushed on by it, the screen goes a set way and stays there.
+	var further := ScreenGrab.new(beyond, beyond.origin, on_beyond, VIEWER)
+	further.free = true
+	assert(further.pose(on_beyond, VIEWER, 1.0, 10.0).is_equal_approx(beyond))
+	var by_grip_push := ScreenGrab.new(ahead, ahead.origin, level, VIEWER)
+	by_grip_push.free = true
+	for step in 14: was = by_grip_push.pose(level.translated(Vector3(0, 0, -0.01 * step)), VIEWER, 1.0, 20.0)
+	var pushed_to := was.origin.distance_to(VIEWER)
+	assert(absf(pushed_to - 6.3) < 0.1, "%s" % pushed_to)
+	for step in 30: was = by_grip_push.pose(level.translated(Vector3(0, 0, -0.13)), VIEWER, 1.0, 20.0)
+	assert(absf(was.origin.distance_to(VIEWER) - pushed_to) < 0.001, "It doesn't go on by itself: %s" % was.origin.distance_to(VIEWER))
+	# On a grid: within reach, but one already nearer isn't pushed off.
+	for case in [[-0.6, 0.6], [-5.0, 5.0], [-25.0, 20.0]]:
+		var there := Transform3D(Basis.IDENTITY, VIEWER + Vector3(0, 0, case[0]))
+		var to_there := _aim(VIEWER + Vector3(0.05, -0.1, 0), there.origin)
+		var on_wall := ScreenGrab.new(there, there.origin, to_there, VIEWER)
+		on_wall.on_grid = true
+		was = on_wall.pose(to_there, VIEWER, 1.0, 20.0)
+		assert(absf(was.origin.distance_to(VIEWER) - case[1]) < 0.01, "%s: %s" % [case, was.origin.distance_to(VIEWER)])
+		assert(was.basis.z.dot((VIEWER - was.origin).normalized()) > 0.999)
+
+	# Quick moves are smoothed less, so they don't trail: turning, twisting, carrying.
+	for way in 3:
+		var quick := ScreenGrab.new(aside, aside.origin, on_aside, VIEWER)
+		quick.free = true
+		var real := on_aside
+		var smoothed := on_aside
+		for frame in 120:
+			var t := 2.0 * frame / 120.0
+			real = [Transform3D(Basis(Vector3.UP, t) * on_aside.basis, hand_at), on_aside * Transform3D(Basis(Vector3.BACK, t), Vector3.ZERO), on_aside.translated(Vector3(t, 0, 0))][way]
+			smoothed = quick.steady(real, 1.0 / 120.0)
+		var trails: float = real.origin.distance_to(smoothed.origin) + Quaternion(real.basis).angle_to(Quaternion(smoothed.basis))
+		assert(trails < 2.0 / (TAU * ScreenGrab.STEADY_HZ) * 0.5, "Way %d: %.3f behind" % [way, trails])
+
 	# On a grid surface the depth is the surface's: sliding along a wall 10 m
 	# ahead keeps up with the pointer instead of lagging behind it.
 	var wall := Transform3D(Basis.IDENTITY, Vector3(0, 1.2, -10))
@@ -225,6 +259,42 @@ func _init() -> void:
 		x = sliding.pose(turned, VIEWER, 1.0, 20.0).origin.x
 		sliding.settle(Transform3D(Basis.IDENTITY, Vector3(x, 1.2, -10)), turned)
 	assert(absf(x - 10.0 * tan(deg_to_rad(40.0))) < 0.1, "Under the pointer on the wall")
+
+	# Taken hold of, a screen is arranged as it was: the turn the grip gave it once
+	# isn't taken for how it is arranged, nor the other way round.
+	for by_grip in [false, true]:
+		var set_so := Transform3D(Basis.from_euler(Vector3(0.1, 0.25, 0.2)), Vector3(0.5, 1.4, -4))
+		var by_hand := Transform3D(set_so.basis * Basis.from_euler(Vector3(0.2, -0.5, 0.3)), set_so.origin)
+		var on_it := _aim(hand_at, by_hand.origin)
+		var taken := ScreenGrab.new(by_hand, by_hand.origin, on_it, VIEWER, set_so.basis)
+		assert(taken.arranged.is_equal_approx(set_so.basis))
+		# Smoothing the hand starts from where it is: nothing moves at first.
+		var first := taken.steady(on_it, 1.0 / 72.0)
+		assert(first.is_equal_approx(on_it), "%s" % first)
+		taken.free = by_grip
+		assert(taken.pose(on_it, VIEWER, 1.0, 10.0).is_equal_approx(by_hand))
+		if by_grip: assert(absf(ScreenGrab.roll_of(taken.arranged) - ScreenGrab.roll_of(set_so.basis)) < 0.001)
+		else: assert(taken.arranged.is_equal_approx(set_so.basis), "Held still by the trigger")
+		if by_grip: continue
+		# It comes to face the viewer as the pointer turns, and is most of the way
+		# there after a turn of twice FACING_TURN. So does what it is arranged at.
+		for step in 17: was = taken.pose(Transform3D(Basis(Vector3.UP, step * 0.01) * on_it.basis, hand_at), VIEWER, 1.0, 10.0)
+		var back := (VIEWER - was.origin).normalized()
+		var share := was.basis.z.angle_to(back) / by_hand.basis.z.angle_to((VIEWER - by_hand.origin).normalized())
+		assert(share > 0.08 and share < 0.2, "Askew by %s of what it was" % share)
+		assert(taken.arranged.z.angle_to(back) < 0.2 * set_so.basis.z.angle_to((VIEWER - set_so.origin).normalized()))
+	# Moved with the main one's lean, both leans go over gradually, from their own.
+	var own_lean := Transform3D(Basis(Vector3.BACK, 0.4), Vector3(0, 1.2, -4))
+	var on_own := _aim(hand_at, own_lean.origin)
+	var going := ScreenGrab.new(own_lean, own_lean.origin, on_own, VIEWER, Basis(Vector3.BACK, 0.2))
+	going.lean_with(Basis(), Basis(Vector3.BACK, -0.2))
+	going.pose(on_own, VIEWER, 1.0, 10.0)
+	was = going.pose(Transform3D(Basis(Vector3.UP, 0.01) * on_own.basis, hand_at), VIEWER, 1.0, 10.0)
+	assert(absf(ScreenGrab.roll_of(was.basis) - 0.4 * exp(-0.01 / ScreenGrab.FACING_TURN)) < 0.02, "%s" % ScreenGrab.roll_of(was.basis))
+	assert(absf(ScreenGrab.roll_of(going.arranged) - (-0.2 + 0.4 * exp(-0.01 / ScreenGrab.FACING_TURN))) < 0.02, "%s" % ScreenGrab.roll_of(going.arranged))
+	# A hand moved a little is still a click; 2 cm and more is a drag.
+	for by in [0.018, 0.025]:
+		assert(ScreenGrab.new(aside, aside.origin, on_aside, VIEWER).start(on_aside.translated(Vector3(by, 0, 0))) == (by > 0.02))
 
 	print("All screen_grab tests passed")
 	quit()

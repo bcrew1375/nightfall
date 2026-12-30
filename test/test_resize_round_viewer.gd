@@ -46,6 +46,7 @@ func _test_goes_round() -> void:
 					assert(absf(screen.global_position.length() - 7.0) < 0.001, "As far away")
 					assert((screen.global_basis.inverse() * screen.global_position.normalized()).distance_to(to_viewer) < 0.001, "At the same angle")
 					assert(screen.own_turn.angle_to(turn) < 0.01)
+					if curve == 0: assert(screen.mesh.size == screen.mesh_size, "Drawn at that size")
 					var seen := screen.to_global(screen.corner_surface_point(3 - index)).normalized()
 					assert(seen.distance_to(pinned) < 0.002, "The other corner is seen in the same place")
 					assert(absf(screen.mesh_size.x - last) < 2.0, "No jump: %s to %s" % [last, screen.mesh_size.x])

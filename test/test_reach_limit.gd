@@ -46,14 +46,14 @@ func _init():
 		assert(is_equal_approx(ReachLimit.distance_limits(Vector2(most, most / aspect)).x, 6.0))
 	# Near screens bend as before; a far one isn't bent tighter than its distance.
 	assert(ReachLimit.max_surface_radius(2.0) == 5.0 and ReachLimit.max_surface_radius(4.0) == 5.0)
-	assert(ReachLimit.max_surface_radius(8.0) >= 16.0)
-	# A nearer screen is drawn in front all the way out, between light and controls.
-	var order := ReachLimit.layer_order(0.5)
-	assert(order < 997)
-	for step in range(1, 40):
-		var next := ReachLimit.layer_order(0.5 + step * 0.5)
-		assert(next < order and next > 0)
-		order = next
+	# Nor is it wider than screens may be far away.
+	assert(ReachLimit.max_surface_radius(5.0) == 8.0 and ReachLimit.max_surface_radius(8.0) == 10.0 and ReachLimit.max_surface_radius(10.0) == 10.0)
+	assert(ReachLimit.uncapped_surface_radius(10.0) == 28.0 and ReachLimit.uncapped_surface_radius(2.0) == 5.0)
+	# Where a pointer meets the sphere round the centre: from inside once, from outside twice.
+	assert(is_equal_approx(ReachLimit.reach_to(Vector3(0, 0, -1), Vector3.FORWARD, 4.0, 0.1), 3.0))
+	assert(is_equal_approx(ReachLimit.reach_to(Vector3(0, 0, 6), Vector3.FORWARD, 4.0, 2.5), 2.0))
+	assert(is_equal_approx(ReachLimit.reach_to(Vector3(0, 0, 6), Vector3.FORWARD, 4.0, 9.0), 10.0))
+	assert(is_nan(ReachLimit.reach_to(Vector3(0, 5, 6), Vector3.FORWARD, 4.0, 2.5)))
 
 	# With no distance typed, a reset puts a huge screen further back.
 	assert(WorkspaceStability.reset_distance(0.0) == WorkspaceStability.RESET_DISTANCE)

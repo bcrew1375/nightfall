@@ -3,7 +3,8 @@ extends RefCounted
 ## A grab bar beside a screen, for when the ones above and below it are covered.
 ## It comes up while the strip just outside that edge is pointed at, and only
 ## where its whole place is empty: nothing of another screen in that direction,
-## in front or behind, so it never takes what was meant for that one.
+## in front or behind, so it never takes what was meant for that one. The rim of
+## one that is otherwise covered doesn't count: it came and went over that.
 ##
 ## Until then there is nothing in the physics world to point at. The strip is
 ## found by geometry, when the pointer meets nothing else.
@@ -55,7 +56,7 @@ func point(ray: RayCast3D, may_open: bool) -> void:
 		hide()
 		ray.force_raycast_update()
 	var found := {}
-	if not ray.is_colliding(): found = _strip_at(ray)
+	if not ray.is_colliding() or _on_a_rim(ray): found = _strip_at(ray)
 	elif side != 0 and ray.get_collider() == _area:
 		_hovered = true
 		found = {"screen": screen, "side": side}
@@ -76,6 +77,14 @@ func point(ray: RayCast3D, may_open: bool) -> void:
 		_own = own
 		_own.append(_area.get_rid())
 	else: _candidate.since = _clock
+
+## Whether the pointer meets only what sticks out of a covered screen.
+func _on_a_rim(ray: RayCast3D) -> bool:
+	if ray.get_collider() == _area: return false
+	return is_rim(PointerTarget.resolve(ray.get_collider()), ray.get_collision_point())
+
+func is_rim(target: Dictionary, at: Vector3) -> bool:
+	return target.screen != null and target.role in XRInteraction.SCREEN_ROLES and ScreenOrder.control_hidden(main, target.screen, at)
 
 func hide() -> void:
 	side = 0
@@ -171,10 +180,11 @@ static func patch(target: VRScreen, target_side: int, near: float, far: float, h
 		faces.append_array(PackedVector3Array([a, b, c, b, d, c]))
 	return faces
 
-## The nearest screen edge whose strip the pointer goes through, if any.
+## The screen edge whose strip the pointer goes through, if any: of the screen in front.
 func _strip_at(ray: RayCast3D) -> Dictionary:
 	var best := {}
 	var nearest := INF
+	var first := 0
 	for candidate: VRScreen in main.screens:
 		if not candidate.is_inside_tree() or candidate.controls_locked(): continue
 		var to_local := candidate.global_transform.affine_inverse()
@@ -188,7 +198,10 @@ func _strip_at(ray: RayCast3D) -> Dictionary:
 			var faces: PackedVector3Array = strips[1 if candidate_side < 0 else 2]
 			for i in range(0, faces.size(), 3):
 				var hit = Geometry3D.ray_intersects_triangle(from, aim, faces[i], faces[i + 1], faces[i + 2])
-				if hit == null or from.distance_to(hit) >= nearest: continue
+				if hit == null: continue
+				var order := ScreenOrder.order_of(main, candidate)
+				if order < first or (order == first and from.distance_to(hit) >= nearest): continue
+				first = order
 				nearest = from.distance_to(hit)
 				best = {"screen": candidate, "side": candidate_side}
 	return best
@@ -198,6 +211,7 @@ func _strip_at(ray: RayCast3D) -> Dictionary:
 func _may_show(target: VRScreen, target_side: int, ray: RayCast3D, own: Array[RID], rows: Array) -> bool:
 	var comp = main.get("comp")
 	if comp == null or not comp.in_use or target.controls_locked(): return false
+	if ScreenOrder.control_hidden(main, target, target.to_global(surface_point(target, target_side * BAR_OFFSET * target.mesh_size.x, 0.0))): return false
 	var space := ray.get_world_3d().direct_space_state
 	var length := ray.target_position.length()
 	var width := target.mesh_size.x
@@ -207,8 +221,13 @@ func _may_show(target: VRScreen, target_side: int, ray: RayCast3D, own: Array[RI
 			var x := lerpf(HIT_LEFT, HIT_RIGHT, column * 0.5) * width
 			var at := target.to_global(surface_point(target, target_side * x, y))
 			for from: Vector3 in [main.xr_camera.global_position, ray.global_position]:
-				var query := PhysicsRayQueryParameters3D.create(from, from + (at - from).normalized() * length, ray.collision_mask, own)
-				query.collide_with_areas = ray.collide_with_areas
-				query.collide_with_bodies = ray.collide_with_bodies
-				if not space.intersect_ray(query).is_empty(): return false
+				var passed := own.duplicate()
+				for attempt in ScreenOrder.MOST_HITS:
+					var query := PhysicsRayQueryParameters3D.create(from, from + (at - from).normalized() * length, ray.collision_mask, passed)
+					query.collide_with_areas = ray.collide_with_areas
+					query.collide_with_bodies = ray.collide_with_bodies
+					var hit := space.intersect_ray(query)
+					if hit.is_empty(): break
+					if not is_rim(PointerTarget.resolve(hit.collider), hit.position): return false
+					passed.append(hit.rid)
 	return true

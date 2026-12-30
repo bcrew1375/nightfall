@@ -36,6 +36,7 @@ func _run() -> void:
 	await _test_not_during_a_press()
 	await _test_side_drag()
 	await _test_curved()
+	await _test_nearest()
 	owner.free()
 	print("All side grab bar tests passed")
 	quit()
@@ -111,6 +112,21 @@ func _test_strip() -> void:
 	assert(panel.end.x <= 1536.0 and panel.position.x > (width * 1.027) * px)
 	assert(panel.size.is_equal_approx(Vector2(ScreenShortcutBar.BAR_HEIGHT_RATIO, ScreenShortcutBar.BAR_WIDTH_RATIO) * width * px))
 	assert(is_equal_approx(panel.get_center().y, (width * ScreenTabStrip.TOP_MARGIN_RATIO + one.mesh_size.y * 0.5) * px))
+	assert(bars._panel.get_parent() == owner.screen_sources.menus[one]._viewport and bars._panel.is_visible_in_tree())
+	# Resized meanwhile, where it takes hold follows; there is only ever one.
+	var area := bars._area
+	one.mesh_size *= 0.8
+	hands._reveal_contextual_screen_controls()
+	bars.draw(owner.screen_sources.menus[one]._viewport, one.mesh_size * 1.054, 1.0)
+	for i in 2: await physics_frame
+	assert(PhysicsServer3D.area_get_space(area.get_rid()).is_valid() and bars._area == area)
+	_aim(_beside(one, MIDDLE))
+	owner.hand_raycast.force_raycast_update()
+	assert(owner.hand_raycast.get_collider() == area, "Beside the smaller screen")
+	one.mesh_size /= 0.8
+	for i in 2: await physics_frame
+	await _settle(_beside(one, MIDDLE))
+	assert(one.find_children("SideGrabBarArea*", "Area3D", true, false).size() == 1)
 	# Hard by the picture nothing takes hold, nor on it.
 	for x in [0.503, 0.49]:
 		assert((await _settle(_beside(one, x), 1)).role != &"grab_bar", str(x))
@@ -164,6 +180,27 @@ func _test_side_drag() -> void:
 				assert(owner.stream_backend.clicks.is_empty())
 				_let_go()
 				await _rest()
+
+## Where the strips of two screens are in line, the bar of the one drawn in front comes up:
+## the clearly nearer one, else by the list. One put away is gone at once.
+func _test_nearest() -> void:
+	var one: VRScreen = owner.screens[0]
+	var two: VRScreen = owner.screens[1]
+	for screen in [one, two]:
+		screen.surface = ScreenPlacementGrid.Shape.ORIGINAL
+		screen.curvature = 0
+		screen._comp_cyl_radius = 1000.0
+	for nearer in [one, two]:
+		_pose(nearer, 0.0, 6.0)
+		for further in [6.6, 6.4]:
+			_pose(two if nearer == one else one, 0.0, further)
+			await process_frame # The order is worked out once a frame.
+			_aim(_beside(nearer, MIDDLE))
+			assert(bars._strip_at(owner.hand_raycast).screen == (nearer if further > 6.5 else owner.primary_screen))
+	bars._show(one, 1)
+	var area := bars._area
+	bars.hide()
+	assert(area.collision_layer == 0 and area.is_queued_for_deletion() and bars.screen == null and bars._area == null)
 
 func _test_curved() -> void:
 	var one: VRScreen = owner.screens[0]

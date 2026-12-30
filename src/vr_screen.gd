@@ -779,10 +779,9 @@ func _pointed_apart(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int) -> f
 	var corner := to_global(corner_surface_point(corner_idx)) - _corner_viewer
 	# Where the pointer is as far from the viewer as the corner.
 	var from := ray_origin - _corner_viewer
-	var along := from.dot(ray_dir)
-	var inside := along * along - from.length_squared() + corner.length_squared()
-	if inside < 0.0: return NAN
-	var pointed := from + ray_dir * (sqrt(inside) - along)
+	var reach := ReachLimit.reach_to(from, ray_dir, corner.length(), from.distance_to(corner))
+	if is_nan(reach): return NAN
+	var pointed := from + ray_dir * reach
 	var middle := (global_position - _corner_viewer).normalized()
 	var aside := (corner - middle * corner.dot(middle)).normalized()
 	var opposite := to_global(corner_surface_point(3 - corner_idx)) - _corner_viewer
@@ -865,7 +864,7 @@ func apply_corner_resize(ray_origin: Vector3, ray_dir: Vector3, corner_idx: int,
 		_corner_pinned_world = surface_pose() * grid_corner_point(3 - corner_idx) if on_surface() \
 			else to_global(corner_surface_point(3 - corner_idx))
 		if _goes_round_viewer():
-			_corner_viewer = main.xr_camera.global_position
+			_corner_viewer = WorkspaceStability.centre_of(main).origin
 			_corner_hold = ScreenGrab.new(global_transform, _corner_pinned_world, Transform3D(Basis(), ray_origin), _corner_viewer, arranged_transform().basis)
 			var pointed := _pointed_apart(ray_origin, ray_dir, corner_idx)
 			var viewer := global_transform.orthonormalized().affine_inverse() * _corner_viewer

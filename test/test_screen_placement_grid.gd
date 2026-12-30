@@ -337,8 +337,8 @@ func _test_grip() -> void:
 			assert(held.own_turn == Quaternion.IDENTITY)
 			owner.free()
 
-## A 14 m screen 10 m away: beside it, another's middle is some 15 m from the
-## viewer. It must still slide all the way there, on either side.
+## A 14 m screen 10 m away: another as wide must still slide all the way to beside
+## it, on either side, but no further than 10 m from the centre.
 func _test_dock_beside_far_primary() -> void:
 	for shape in [1, 2]:
 		for side in [1.0, -1.0]:
@@ -367,16 +367,29 @@ func _test_dock_beside_far_primary() -> void:
 			grab._screen_grab = ScreenGrab.new(other.global_transform, other.global_position, Transform3D(Basis.looking_at(other.global_position - hand.origin), hand.origin), owner.xr_camera.global_position)
 			var furthest := 0.0
 			for step in 160:
-				owner.ray.global_transform = Transform3D(Basis(Vector3.UP, -side * deg_to_rad(step * 0.5)), hand.origin)
+				owner.ray.global_transform = Transform3D(Basis(Vector3.UP, -side * deg_to_rad(step * 0.8)), hand.origin)
 				grab._screen_grab.steady(owner.ray.global_transform, 0.1)
 				grab.handle_grab()
 				furthest = maxf(furthest, owner.placement_grid.screen_centre(other).x * side)
+				var most := 10.0 if shape == 2 else Vector2(10.0, 8.068 * 0.5).length()
+				assert(owner.placement_grid.distance(other) < most + 0.05, str(owner.placement_grid.distance(other)))
 			assert(furthest > 14.342 + 0.2, "Slides past the primary's edge: %.1f" % furthest)
 			# Being laid out again or restored doesn't pull it back.
 			var placed := other.global_position
 			var state := StateManager.new(owner)
 			state.keep_in_reach(other)
 			assert(other.global_position.distance_to(placed) < 0.001)
+			# Saved out of reach by an older version, it comes straight back into it.
+			owner.placement_grid._leave_surface(other)
+			var ahead := Vector3(0.6, 0, -0.8)
+			other.global_position = owner.xr_camera.global_position + ahead * 35.0
+			state.keep_in_reach(other)
+			assert(other.global_position.distance_to(owner.xr_camera.global_position + ahead * 10.0) < 0.001)
+			owner.remove_child(other)
+			other.position = owner.xr_camera.global_position + ahead * 35.0
+			state.keep_in_reach(other)
+			assert(other.position.distance_to(owner.xr_camera.global_position + ahead * 10.0) < 0.001, "Before it is added, too")
+			owner.add_child(other)
 			owner.free()
 
 func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
@@ -495,7 +508,24 @@ func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
 	var basis: Basis = pointers.cursor_layer.global_transform.basis.orthonormalized()
 	var dot: Vector3 = pointers.cursor_layer.global_position + basis.y * (CompositionPointerLayers.DRAG_SIZE.y * 0.5 - dot_px.y) * per_px
 	assert(dot.distance_to(Vector3(0, 1, -2)) < 0.003, "The dot sits on the drag point")
+	# Text clipped to its box is invisible in the headset, where GLES flips the clip.
+	assert(not pointers._drag_label.clip_text and not pointers._drag_label.clip_contents)
+	# The thumbstick's arrows: only while it can be used, in the box, left of the text.
+	assert(not pointers._drag_arrows.visible)
+	pointers.show_drag(Vector3(0, 1, -2), Vector3(0, 1, 0), "7.0 m away", [true, false])
+	var arrows: Control = pointers._drag_arrows
+	assert(arrows.is_visible_in_tree() and arrows.size == CompositionPointerLayers.DRAG_ARROWS)
+	assert(arrows.draw.is_connected(pointers._draw_drag_arrows) and pointers._drag_stick == [true, false])
+	var panel: Container = pointers._drag_label.get_parent()
+	panel.notification(Container.NOTIFICATION_SORT_CHILDREN) # Now, not next frame.
+	var box := panel.get_rect()
+	var text_width: float = pointers._drag_label.get_theme_font("font").get_string_size("7.0 m away", HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+	var text_middle: float = box.position.x + pointers._drag_label.get_rect().get_center().x
+	assert(box.encloses(arrows.get_rect()), "%s %s" % [box, arrows.get_rect()])
+	assert(arrows.get_rect().end.x < text_middle - text_width * 0.5, "Beside the text, not over it")
+	assert(absf((arrows.position.x + text_middle + text_width * 0.5) * 0.5 - box.get_center().x) < 1.5, "Centred together")
 	pointers.show_drag(Vector3(0.2, 1, -2), Vector3(0, 1, 0), "Desktop")
+	assert(not arrows.visible)
 	assert(pointers.cursor_viewport.size == CompositionPointerLayers.DRAG_SIZE)
 	pointers.end_drag()
 	assert(not pointers._drag_root.visible and pointers.cursor_viewport.size == rest_size, "The ordinary cursor returns after a drag")
@@ -609,7 +639,7 @@ func _test_numbers_shown(owner: Owner, controller: ScreenPlacementController, pr
 	owner.grabbed_node = null
 	assert(interaction.tab_drag_title() == "")
 	owner.grabbed_node = primary
-	assert(interaction.tab_drag_title() == "%.1f m away" % controller.distance(primary))
+	assert(interaction.tab_drag_title().begins_with("%.1f m\n" % controller.distance(primary)))
 	owner.grabbed_node = null
 	owner.grabbed_corner_idx = 1
 	owner.grabbed_corner_screen = primary

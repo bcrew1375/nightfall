@@ -14,7 +14,7 @@ class Stability extends RefCounted:
 	var chosen_distance := 0.0
 
 class StickOwner extends Owner:
-	var workspace_stability := Stability.new()
+	func _init() -> void: workspace_stability = Stability.new()
 
 var hand: Hand
 
@@ -41,6 +41,19 @@ func _steps() -> void:
 		assert(by[1] - by[0] > by[0] and total - by[1] > by[1] - by[0], "Faster while held")
 		totals.append(total)
 	assert(absi(totals[0] - totals[1]) <= 2, "The same at any frame rate: %s" % [totals])
+	# The speed that was found right in the headset: 0.8 m in the first second, 7.3 m in three.
+	stick = StickSteps.new()
+	stick.step(Vector2.ZERO, 0.01)
+	var moved := []
+	var sum := 0
+	for i in 300:
+		sum += stick.step(Vector2(0, 1), 0.01)
+		if i in [39, 99, 299]: moved.append(sum)
+	assert(moved[0] == 1 and absi(moved[1] - 8) <= 1 and absi(moved[2] - 73) <= 1, str(moved))
+	# Eased off a little it is still the same push; let go and pushed again, a new one, slow again.
+	assert(stick.step(Vector2(0, 0.35), 0.0) == 0 and stick.step(Vector2(0, 0.9), 0.0) == 0)
+	assert(stick.step(Vector2(0, 0.25), 0.01) == 0 and stick.step(Vector2(0, 0.9), 0.01) == 1)
+	for i in 38: assert(stick.step(Vector2(0, 0.9), 0.01) == 0, "Waits again")
 	for case in [[7.03, 1, 7.1], [7.07, 1, 7.2], [7.03, -1, 6.9], [9.95, 1, 10.0], [10.0, 1, 10.0], [0.32, -1, 0.3], [12.0, 1, 12.0], [12.0, -1, 11.9]]:
 		assert(is_equal_approx(StickSteps.stepped(case[0], case[1], 0.3, 10.0), case[2]), str(case))
 
@@ -49,6 +62,13 @@ func _flick(up: float, corner := false, trigger := true) -> void:
 	for y in [0.0, up, 0.0]:
 		hand.stick.y = y
 		_held_frame(corner, trigger)
+
+## Until the arrow for that way goes dim, and once more.
+func _flick_to_the_end(up: float, corner := false, trigger := true) -> void:
+	for i in 400:
+		if not hands.tab_drag_stick()[0 if up > 0.0 else 1]: break
+		_flick(up, corner, trigger)
+	_flick(up, corner, trigger)
 
 func _held_frame(corner: bool, trigger := true) -> void:
 	if not corner:
@@ -72,6 +92,9 @@ func _run() -> void:
 	owner.right_hand = hand
 	await _test_distance()
 	await _test_who()
+	await _test_letting_go()
+	await _test_room()
+	_test_menu()
 	await _test_corner()
 	_test_scroll()
 	await _test_limits()
@@ -103,7 +126,7 @@ func _test_distance() -> void:
 			_flick(1.0, false, trigger)
 			assert(is_equal_approx(_away(screen), 7.1), "Without moving the hand first: %s" % _away(screen))
 			assert(screen.global_position.normalized().distance_to(before.origin.normalized()) < 0.01, "Straight away")
-			assert(hands.tab_drag_title() == "7.1 m away")
+			assert(hands.tab_drag_title().begins_with("7.1 m\n"))
 			for i in 3: _flick(-1.0, false, trigger)
 			assert(is_equal_approx(_away(screen), 6.8))
 			_tremble(false, trigger, start)
@@ -118,6 +141,25 @@ func _test_distance() -> void:
 			var main: bool = screen == owner.primary_screen
 			assert(is_equal_approx(owner.workspace_stability.chosen_distance, 6.8 if main else 0.0), "Where Reset puts it")
 			assert(other.global_transform.is_equal_approx(other_before) != (main and trigger), "The main one takes the others along")
+	# Pushed on by hand after that, the main screen is meant to be where it was left:
+	# Reset took one set to 3 m and then moved to 8 m for left behind, and fetched it.
+	for trigger in [true, false]:
+		for chosen in [3.0, 0.0]:
+			var begin := await _take(owner.primary_screen, trigger)
+			owner.workspace_stability.chosen_distance = chosen
+			for i in 60:
+				owner.hand_raycast.global_transform = begin.translated_local(Vector3(0, 0, -i * 0.003))
+				_frame(trigger, not trigger)
+			_let_go()
+			var left_at := _away(owner.primary_screen)
+			assert(left_at > 7.5)
+			assert(is_equal_approx(owner.workspace_stability.chosen_distance, left_at if chosen > 0.0 else 0.0), "%s" % owner.workspace_stability.chosen_distance)
+	# Only clicked, it keeps the number.
+	await _take(owner.primary_screen, true)
+	owner.workspace_stability.chosen_distance = 3.0
+	_let_go()
+	assert(owner.workspace_stability.chosen_distance == 3.0)
+	owner.workspace_stability.chosen_distance = 0.0
 	# A real push still pushes, from there and without a jump.
 	var start := await _take(owner.screens[1], true)
 	_flick(1.0)
@@ -165,6 +207,101 @@ func _test_who() -> void:
 	assert(hands.tab_drag_stick().is_empty(), "A 3D room decides")
 	owner.screens[0].room_held = false
 	_let_go()
+
+## Letting go saves the layout and puts the bar's colour back, by the trigger or the
+## grip. A stick already pushed as a screen or a corner is taken does nothing yet.
+func _test_letting_go() -> void:
+	for screen: VRScreen in owner.screens:
+		for trigger in [true, false]:
+			var start := await _take(screen, trigger)
+			var saves: int = owner.state_manager.saves
+			var look: StandardMaterial3D = screen.grab_bar.material_override
+			assert(owner.grabbed_bar == screen.grab_bar and is_equal_approx(look.albedo_color.a, 0.3))
+			for i in 10:
+				owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, i * 0.01), Vector3.ZERO) * start
+				_frame(trigger, not trigger)
+			assert(owner.state_manager.saves == saves, "Not on every frame")
+			if not trigger:
+				# The trigger pressed as the grip lets go isn't a click.
+				_frame(true, false)
+				assert(owner.grabbed_node == null and hands._pointer_rearm_required)
+				_frame(true, false)
+				assert(owner.grabbed_node == null and owner.stream_backend.clicks.is_empty())
+			_let_go()
+			assert(owner.state_manager.saves == saves + 1, str(owner.state_manager.saves - saves))
+			assert(owner.grabbed_bar == null and look.albedo_color.a < 0.25, "Not lit as held: %s" % look.albedo_color.a)
+	await _take(owner.screens[1], true)
+	_flick(0.0)
+	_let_go()
+	hand.stick.y = 1.0
+	await _take(owner.screens[1], true)
+	for i in 60: _held_frame(false)
+	assert(is_equal_approx(_away(owner.screens[1]), 7.0), "%s" % _away(owner.screens[1]))
+	_let_go()
+	var width: float = owner.screens[1].mesh_size.x
+	for pushed in [0.0, 1.0]:
+		hand.stick.y = pushed
+		await _place()
+		_aim(owner.screens[1].corner_handles[1].global_position)
+		owner.grabbed_corner_screen = owner.screens[1]
+		owner.grabbed_corner_idx = 1
+		for i in 60: _held_frame(true)
+		assert(absf(owner.screens[1].mesh_size.x - width) < 0.002, "%s" % owner.screens[1].mesh_size.x)
+		var saves: int = owner.state_manager.saves
+		hands.trigger = false
+		hands.handle_corner_resize()
+		assert(owner.state_manager.saves == saves + 1)
+	hand.stick.y = 0.0
+
+class Room extends RefCounted:
+	var room = null
+	var turned_to := []
+	func turn_to(screen, point: Vector3) -> void: turned_to = [screen, point]
+
+## In a 3D room that holds the screen, dragging turns the room instead.
+func _test_room() -> void:
+	var screen: VRScreen = owner.primary_screen
+	var start := await _take(screen, true)
+	var before := screen.global_transform
+	var room := Room.new()
+	owner.environment_manager = room
+	screen.room_held = true
+	owner.workspace_stability.chosen_distance = 3.0
+	for i in 40:
+		owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, i * 0.01), Vector3.ZERO) * start
+		_frame(true)
+	assert(screen.global_transform == before)
+	assert(room.turned_to[0] == screen and room.turned_to[1].distance_to(before.origin) > 1.0)
+	_let_go()
+	assert(owner.workspace_stability.chosen_distance == 3.0, "The room's distance isn't the user's")
+	owner.workspace_stability.chosen_distance = 0.0
+	screen.room_held = false
+	owner.environment_manager = null
+
+## The menu moves by its own rule: further than the hand, facing the viewer, 5 m at most.
+func _test_menu() -> void:
+	var menu := Node3D.new()
+	owner.add_child(menu)
+	owner.hand_raycast.global_transform = Transform3D.IDENTITY
+	owner.grabbed_node = menu
+	owner.grab_start_hand_pos = Vector3.ZERO
+	owner.grab_start_node_pos = Vector3(0, 0, -2)
+	owner.grab_forward = Vector3.FORWARD
+	hands.trigger = true
+	owner.hand_raycast.global_position = Vector3(0.1, 0, -0.1)
+	hands.handle_grab()
+	assert(menu.global_position.is_equal_approx(Vector3(0.6, 0, -3.2)))
+	assert(menu.global_basis.z.dot(-menu.global_position.normalized()) > 0.999)
+	owner.hand_raycast.global_position = Vector3(0, 0, -0.5)
+	hands.handle_grab()
+	assert(is_equal_approx(menu.global_position.length(), ReachLimit.MAX_DISTANCE))
+	owner.hand_raycast.global_position = Vector3(0, 0, -0.4)
+	hands.handle_grab()
+	assert(is_equal_approx(menu.global_position.length(), ReachLimit.MAX_DISTANCE - 1.2), "Pulled back, it answers at once")
+	hands.trigger = false
+	hands.handle_grab()
+	assert(owner.grabbed_node == null)
+	menu.free()
 
 func _test_corner() -> void:
 	var screen: VRScreen = owner.screens[1]
@@ -216,13 +353,13 @@ func _test_limits() -> void:
 			_flick(1.0, false, trigger)
 			assert(_away(screen) >= 6.99)
 			assert(hands.tab_drag_stick() == [case[2] > 7.0, true])
-			for i in 100: _flick(-1.0, false, trigger)
+			_flick_to_the_end(-1.0, false, trigger)
 			assert(is_equal_approx(_away(screen), case[1]) and hands.tab_drag_stick() == [true, false], "%s" % _away(screen))
 			for i in 60:
 				owner.hand_raycast.global_transform = start.translated_local(Vector3(0, 0, i * 0.005))
 				_frame(trigger, not trigger)
 			assert(_away(screen) > case[1] - 0.001, "Nor by hand: %s" % _away(screen))
-			for i in 100: _flick(1.0, false, trigger)
+			_flick_to_the_end(1.0, false, trigger)
 			assert(is_equal_approx(_away(screen), case[2]) and hands.tab_drag_stick() == [false, true], "%s" % _away(screen))
 			_let_go()
 	screen.mesh_size = Vector2(8, 4.5)
@@ -235,7 +372,7 @@ func _test_limits() -> void:
 		for i in 3: _held_frame(true)
 		var limits := ReachLimit.width_limits(16.0 / 9.0, 7.0)
 		var limit := limits.x if way < 0.0 else limits.y
-		for i in 400: _flick(way, true)
+		_flick_to_the_end(way, true)
 		assert(absf(screen.mesh_size.x - limit) < 0.01, "%s, not %s" % [screen.mesh_size.x, limit])
 		assert(hands.tab_drag_stick() == [way < 0.0, way > 0.0])
 		for i in 60:

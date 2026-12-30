@@ -240,7 +240,7 @@ func _show_drag_arrows(title: String, stick: Array) -> void:
 	var room := DRAG_ARROWS.x + DRAG_ARROWS_GAP if not stick.is_empty() else 0.0
 	_drag_panel_style.content_margin_left = DRAG_MARGIN + room
 	if stick.is_empty(): return
-	var width := _drag_label.get_theme_font("font").get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1,
+	var width := _drag_label.get_theme_font("font").get_multiline_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		_drag_label.get_theme_font_size("font_size")).x
 	var panel := (_drag_label.get_parent() as Control).get_rect()
 	_drag_arrows.position = Vector2(panel.get_center().x - (room + width) * 0.5, panel.get_center().y - DRAG_ARROWS.y * 0.5)
@@ -260,6 +260,7 @@ func show_drag(point: Vector3, camera_position: Vector3, title: String, stick: A
 	if _circle_rect: _circle_rect.visible = false
 	_drag_root.visible = true
 	_drag_label.text = title
+	_drag_label.add_theme_font_size_override("font_size", 34 if "\n" in title else 40)
 	_show_drag_arrows(title, stick)
 	var to_camera := camera_position - point
 	var distance := maxf(to_camera.length(), 0.3)

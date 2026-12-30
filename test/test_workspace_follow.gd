@@ -30,6 +30,7 @@ func _initialize():
 	await process_frame
 	_test_dead_zone()
 	_test_walking_carries_the_screen()
+	_test_rebase()
 	_test_pin_button()
 	print("Workspace follow tests passed")
 	quit()
@@ -81,6 +82,29 @@ func _test_walking_carries_the_screen() -> void:
 	owner.is_streaming = false
 	follow.process(1.0 / 72.0)
 	assert(not follow.pinned)
+	owner.free()
+
+## A recentre moves the headset's origin, and the workspace with it: following
+## carries on from the new place instead of moving the screens a second time.
+func _test_rebase() -> void:
+	var owner := FollowOwner.new()
+	root.add_child(owner)
+	var screen := Node3D.new()
+	owner.add_child(screen)
+	owner.add_child(owner.xr_camera)
+	owner.screens = [screen]
+	var follow := WorkspaceFollow.new(owner)
+	follow.rebase() # Not pinned: nothing to do.
+	follow.pin()
+	follow._turning = true
+	var head := Transform3D(Basis(Vector3.UP, 2.0), Vector3(3, 1.6, -1))
+	owner.xr_camera.global_transform = head
+	var placed := head * Transform3D(Basis(), Vector3(0, 0, -2))
+	screen.global_transform = placed
+	follow.rebase()
+	assert(not follow._turning)
+	for i in 72: follow.process(1.0 / 72.0)
+	assert(screen.global_transform.is_equal_approx(placed), str(screen.global_transform))
 	owner.free()
 
 ## The pin button pins the screens on a desktop stream, and shows as on.

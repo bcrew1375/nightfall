@@ -2,7 +2,8 @@ class_name ScreenGrab
 extends RefCounted
 ## Dragging a screen by its bar: the grabbed point stays under the pointer.
 ## The screen moves over a sphere around the viewer, up to right overhead: always
-## as far away, upright, and squarely facing them. Moving the hand towards or away from the
+## as far away, upright, and squarely facing them. The viewer is where they sit
+## (WorkspaceStability.centre), not where they lean or walk meanwhile. Moving the hand towards or away from the
 ## screen pulls or pushes it.
 ## Dragged with the grip instead (`free`), it turns with the hand as if held by
 ## it, and stays at whatever angle it is left.
@@ -259,8 +260,8 @@ func pose(hand: Transform3D, viewer: Vector3, nearest: float, furthest: float) -
 	var askew := Basis(_askew.slerp(Quaternion.IDENTITY, squared))
 	var held := askew * _point - Vector3(0, 0, _away)
 	var from := hand.origin - viewer
-	var along := from.dot(forward)
-	reach = maxf(sqrt(maxf(along * along - from.length_squared() + held.length_squared(), 0.0)) - along, MIN_REACH)
+	var meets := ReachLimit.reach_to(from, forward, held.length(), reach)
+	reach = maxf(meets if not is_nan(meets) else -from.dot(forward), MIN_REACH)
 	var line := (from + forward * reach).normalized()
 	_move_to(held, line, _line.angle_to(line))
 	_line = line

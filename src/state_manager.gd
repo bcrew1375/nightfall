@@ -66,6 +66,7 @@ func save_host_state():
 	if main.workspace_stability:
 		save.set_value(ip, "screen_usual_distance", main.workspace_stability.usual_distance())
 		save.set_value(ip, "screen_distance", main.workspace_stability.chosen_distance)
+		save.set_value(ip, "screen_centre", main.workspace_stability.save_centre())
 	save.save("user://host_state.cfg")
 
 func load_host_state(ip: String):
@@ -167,9 +168,13 @@ func load_host_state(ip: String):
 						s.grid_mode = entry.get("grid_mode", s.grid_mode)
 						var gp = entry.get("grid_pos", [s.grid_pos.x, s.grid_pos.y])
 						s.grid_pos = Vector2i(gp[0], gp[1])
-						keep_in_reach(s)
-						s.apply_curvature()
 						break
+		if main.workspace_stability:
+			main.workspace_stability.restore_centre(save.get_value(ip, "screen_centre", []))
+		if main.get("placement_grid") != null: main.placement_grid.limit_radius()
+		for s in main.screens:
+			keep_in_reach(s)
+			s.apply_curvature()
 		if main.workspace_stability:
 			main.workspace_stability.bring_restored_into_view(float(save.get_value(ip, "screen_usual_distance", 0.0)),
 				float(save.get_value(ip, "screen_distance", 0.0)))
@@ -346,6 +351,7 @@ func restore_placement(s: VRScreen) -> bool:
 	s.surface = int(entry.get("surface", 0))
 	s.surface_lat = float(entry.get("surface_lat", 0.0))
 	_restore_band(s, entry)
+	if main.get("placement_grid") != null: main.placement_grid.refit(s)
 	keep_in_reach(s)
 	s.apply_curvature()
 	if s.grid_mode and not entry.get("placement_grid_owned", false) and main.get("placement_grid") != null:
@@ -361,14 +367,15 @@ func _restore_own_turn(s: VRScreen, entry: Dictionary) -> void:
 ## A placement saved further away than the rays reach (older versions had no
 ## limit) comes back within ReachLimit's, so it can be grabbed again.
 func keep_in_reach(s: VRScreen) -> void:
-	s.placement_radius = minf(s.placement_radius, ReachLimit.max_surface_radius(ReachLimit.MAX_SCREEN_DISTANCE))
-	var viewer := Vector3.ZERO
-	if is_instance_valid(main.xr_camera) and main.xr_camera.is_inside_tree():
-		viewer = main.xr_camera.global_position
+	if main.get("placement_grid") != null and s.is_inside_tree() and main.placement_grid.keep_in_reach(s): return
+	s.placement_radius = minf(s.placement_radius, ReachLimit.MAX_SCREEN_DISTANCE)
+	var viewer := WorkspaceStability.centre_of(main).origin
+	var furthest := ReachLimit.MAX_SCREEN_DISTANCE
+	if ScreenPlacementController.hangs_on_primary(main, s) and not s.on_surface(): furthest = ReachLimit.MAX_NEIGHBOUR_DISTANCE
 	if s.is_inside_tree():
-		ReachLimit.pull_in(s, viewer, ReachLimit.MAX_NEIGHBOUR_DISTANCE)
+		ReachLimit.pull_in(s, viewer, furthest)
 	else:
-		s.position = ReachLimit.clamp_position(s.position, viewer, ReachLimit.MAX_NEIGHBOUR_DISTANCE)
+		s.position = ReachLimit.clamp_position(s.position, viewer, furthest)
 
 ## Placements saved before the capsule grid: a sphere screen's latitude was
 ## its height over the radius.

@@ -1204,6 +1204,7 @@ func _place_dropped_screen(screen: VRScreen, spot: Dictionary) -> void:
 		if main.get("placement_grid") != null: main.placement_grid.adhere(screen)
 		screen.grid_mode = true
 		screen.grid_pos = cell
+		if not main.settings.grid_mode_enabled and main.state_manager.has_method("keep_in_reach"): main.state_manager.keep_in_reach(screen)
 	# The controls layer (tab strip, toolbar) is placed from the cylinder centre cached by
 	# update_cylinder_params(), not from the screen's transform: without this it stayed where
 	# the screen was created until the screen was next grabbed.

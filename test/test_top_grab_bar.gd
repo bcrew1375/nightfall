@@ -85,6 +85,7 @@ func _run() -> void:
 	await _test_hidden()
 	await _test_covered()
 	await _test_drag()
+	_test_moved_to_another_layer()
 	owner.free()
 	print("All top grab bar tests passed")
 	quit()
@@ -202,6 +203,16 @@ func _test_hidden() -> void:
 	owner.settings.secondary_screens_locked = true
 	assert((await _settle(at, 2)).action == &"hover" and not menu._bar.visible, "Lock Screens")
 	owner.settings.secondary_screens_locked = false
+	# Put away it can't be taken either, whatever puts it away.
+	for how in ["hidden", "welcome"]:
+		assert((await _settle(at)).role == &"grab_bar")
+		assert(menu._bar.size.is_equal_approx(ScreenTabStrip.BAR_RECT.size * 1536.0 / 1.054))
+		if how == "hidden": menu.hide_controls()
+		else:
+			owner.is_streaming = false
+			menu.update(screen, screen.mesh_size, 0.5, true)
+			owner.is_streaming = true
+		assert(not menu._bar.visible and menu._bar_area.collision_layer == 0, how)
 	await _let_go_of_controls()
 
 ## A screen above and well behind another, which covers its lower bar.
@@ -215,6 +226,19 @@ func _test_covered() -> void:
 	var upper := await _settle(_at(back, 0, ScreenTabStrip.BAR_RECT.get_center().y))
 	assert(upper.role == &"grab_bar" and upper.screen == back)
 	await _let_go_of_controls()
+
+## Drawn elsewhere, the screen has one bar there and none left behind.
+func _test_moved_to_another_layer() -> void:
+	var screen: VRScreen = owner.screens[0]
+	var menu: ScreenTabStrip = owner.screen_sources.menus[screen]
+	var area: Area3D = menu._bar_area
+	var bar: Panel = menu._bar
+	area.collision_layer = 2
+	var viewport := SubViewport.new()
+	root.add_child(viewport)
+	menu.attach(screen, viewport)
+	assert(area.collision_layer == 0 and area.is_queued_for_deletion() and bar.is_queued_for_deletion())
+	assert(menu._bar != bar and menu._bar.get_parent() == viewport and menu._bar_area != area)
 
 func _test_drag() -> void:
 	for screen: VRScreen in owner.screens:

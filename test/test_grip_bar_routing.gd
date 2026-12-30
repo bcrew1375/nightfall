@@ -31,7 +31,8 @@ class Controls extends RefCounted:
 
 class Comp extends RefCounted:
 	var in_use := false
-	func update_cylinder_params(): pass
+	var updates := 0
+	func update_cylinder_params(): updates += 1
 
 class State extends RefCounted:
 	var saves := 0
@@ -42,13 +43,14 @@ class Owner extends Node3D:
 	var is_xr_active := true
 	var is_streaming := true
 	var _is_using_hands := false
+	var workspace_stability: RefCounted = null
 	var ui_visible := false
 	var screen_sources := Sources.new()
 	var stream_backend := Backend.new()
 	var controller_mapper := Pad.new()
 	var composition_pointers := Pointers.new()
 	var comp := Comp.new()
-	var state_manager := State.new()
+	var state_manager = State.new()
 	var placement_grid: ScreenPlacementController
 	var environment_manager = null
 	var input_handler = null
@@ -75,6 +77,7 @@ class Owner extends Node3D:
 	var grabbed_bar: Node3D
 	var grabbed_corner_idx := -1
 	var grabbed_corner_screen: VRScreen
+	var corner_anchor_world := Vector3.ZERO
 	var grab_distance := 0.0
 	var grab_offset := Vector3.ZERO
 	var grab_start_hand_pos := Vector3.ZERO
@@ -339,6 +342,79 @@ func _test_loose_stays() -> void:
 	loose.free()
 	owner.settings.grid_mode_enabled = false
 
+## Taken by the grip a screen leaves the grid once the hand moves, not for a click,
+## and dragged with the trigger it goes back on it the same way.
+func _test_off_and_on_grid() -> void:
+	var primary: VRScreen = owner.screens[0]
+	var other: VRScreen = owner.screens[1]
+	owner.settings.grid_mode_enabled = true
+	for shape in [ScreenPlacementGrid.Shape.CYLINDER, ScreenPlacementGrid.Shape.SPHERE]:
+		owner.settings.placement_grid_shape = shape
+		for screen in owner.screens:
+			screen.own_turn = Quaternion.IDENTITY
+			owner.placement_grid._leave_surface(screen)
+		primary.global_transform = Transform3D(Basis(), Vector3(0, 0, -4))
+		other.global_transform = Transform3D(Basis(Vector3.UP, -0.8), Vector3(4, 0, -4))
+		owner.placement_grid.adhere(other)
+		other.grid_mode = true
+		other.grid_pos = Vector2i(5, 1)
+		for grip in [true, false]:
+			for moving in [false, true]:
+				for i in 2: await physics_frame
+				_aim(other.grab_bar.global_position)
+				var hand_was := owner.hand_raycast.global_transform
+				var on_it := other.on_surface()
+				assert(on_it == grip)
+				for i in 3: _frame(not grip, grip)
+				assert(owner.grabbed_node == other and other.on_surface() == on_it, "%s %s %s" % [shape, grip, moving])
+				if moving:
+					for step in 30:
+						owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, step * 0.004), Vector3.ZERO) * hand_was
+						var drawn: int = owner.comp.updates
+						_frame(not grip, grip)
+						assert(step < 5 or owner.comp.updates > drawn, "What the headset shows moves along")
+				_let_go()
+				var now_on: bool = on_it != moving
+				assert(other.on_surface() == now_on and other.grid_mode == now_on, "%s %s %s" % [shape, grip, moving])
+			if grip: assert(other.grid_pos == Vector2i(-1, -1))
+		# With all of them along, a turn of its own is what it was.
+		owner.settings.secondary_screens_locked = true
+		primary.own_turn = Quaternion(Vector3.BACK, 0.2)
+		for i in 2: await physics_frame
+		_aim(primary.grab_bar.global_position)
+		var hand_at := owner.hand_raycast.global_transform
+		for step in 20:
+			owner.hand_raycast.global_transform = hand_at * Transform3D(Basis(Vector3.BACK, step * 0.02), Vector3.ZERO)
+			_frame(false, true)
+		assert(owner.grabbed_node == primary)
+		_let_go()
+		assert(primary.own_turn.is_equal_approx(Quaternion(Vector3.BACK, 0.2)), str(primary.own_turn))
+		owner.settings.secondary_screens_locked = false
+		for screen in owner.screens: screen.sync_controls_lock() # As every frame does.
+		# The group goes by the main screen as it is while one hangs on it, else as it is arranged.
+		assert(ScreenPlacementController.group_pose(owner, primary).is_equal_approx(primary.global_transform))
+		owner.placement_grid._leave_surface(other)
+		other.grid_mode = false
+		assert(ScreenPlacementController.group_pose(owner, primary).is_equal_approx(primary.arranged_transform()))
+		assert(not primary.arranged_transform().is_equal_approx(primary.global_transform))
+		primary.own_turn = Quaternion.IDENTITY
+		# Alone on the grid and pushed off by the grip, the main screen has the grid centred on the viewer again.
+		owner.placement_grid.radius()
+		assert(primary.on_surface())
+		primary.global_transform = Transform3D(Basis(), Vector3(0, 0, -4))
+		for i in 2: await physics_frame
+		_aim(primary.grab_bar.global_position)
+		hand_at = owner.hand_raycast.global_transform
+		for step in 60:
+			owner.hand_raycast.global_transform = hand_at.translated_local(Vector3(0, 0, -step * 0.003))
+			_frame(false, true)
+		assert(owner.grabbed_node == primary and primary.global_position.length() > 4.8, str(primary.global_position))
+		_let_go()
+		var r := primary.placement_radius
+		owner.placement_grid.primary_released()
+		assert(is_equal_approx(primary.placement_radius, r), "%s, not %s" % [r, primary.placement_radius])
+	owner.settings.grid_mode_enabled = false
+
 func _run() -> void:
 	owner = Owner.new()
 	root.add_child(owner)
@@ -404,6 +480,12 @@ func _run() -> void:
 		_frame(false, false)
 		assert(owner.grabbed_node == null and held.global_transform == before and owner.stream_backend.clicks.is_empty())
 		_let_go()
+		# Nor is the trigger, pressed before that tap ends, a click.
+		_frame(false, true)
+		_frame(true, true)
+		for i in 3: _frame(true, false)
+		assert(owner.grabbed_node == null and owner.stream_backend.clicks.is_empty())
+		_let_go()
 		# Pointing at nothing it right-clicks as before.
 		_aim(space)
 		assert(not owner.hand_raycast.is_colliding())
@@ -447,6 +529,7 @@ func _run() -> void:
 	_test_back_on_grid()
 	await _test_grid_goes_along()
 	await _test_loose_stays()
+	await _test_off_and_on_grid()
 	owner.free()
 	print("All grip bar routing tests passed")
 	quit()

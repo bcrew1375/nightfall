@@ -113,5 +113,7 @@ func _move(moved: Transform3D) -> void:
 			if other != node and is_instance_valid(other) and other.is_ancestor_of(node):
 				inherited = true
 		if not inherited: node.global_transform = moved * node.global_transform
+	var stability = main.get("workspace_stability")
+	if stability != null and stability.centre is Transform3D: stability.centre = moved * stability.centre
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
 	main._sync_composition_panels()
