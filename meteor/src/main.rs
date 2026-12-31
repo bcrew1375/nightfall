@@ -69,6 +69,9 @@ mod vda;
 mod vda_tiles;
 mod vda_vulkan;
 mod vda_assets;
+mod gpu_fence;
+#[cfg(target_os = "linux")]
+mod gpu_idle;
 mod vulkan_driver;
 mod vulkan_processing;
 mod video_dump;
@@ -127,6 +130,14 @@ async fn main() {
             std::process::exit(2);
         };
         std::process::exit(depth_window::run(std::path::PathBuf::from(socket)));
+    }
+    // Meteor's own helper for `release_idle_gpus`: looking at the GPUs opens them.
+    if args.get(1).is_some_and(|arg| arg == "--list-gpus") {
+        exit_now(ncnn::list_command(config::load().ncnn_lib.as_deref()));
+    }
+    #[cfg(target_os = "linux")]
+    if args.get(1).is_some_and(|arg| arg == "--cuda-capability") {
+        exit_now(nvdec::capability_command(args.get(2).map(String::as_str)));
     }
     #[cfg(windows)]
     if args.get(1).is_some_and(|arg| arg == "--pcvr-games") {
@@ -371,7 +382,7 @@ async fn main() {
         let tensorrt = config.tensorrt && !flag("--no-tensorrt");
         tensorrt::configure(config.tensorrt_dir.clone());
         let runtimes = depth::Runtimes { onnxruntime: config.onnxruntime_lib.as_deref(), ncnn: config.ncnn_lib.as_deref() };
-        let depth = Depth::start(runtimes, tensorrt, models_dir, save);
+        let depth = Depth::start(runtimes, tensorrt, models_dir, save, config.release_idle_gpus && startup.is_some());
         depth.gpu_frames.store(!flag("--cpu-frames"), std::sync::atomic::Ordering::Relaxed);
         depth.gpu_post.store(!flag("--cpu-post"), std::sync::atomic::Ordering::Relaxed);
         depth
@@ -585,6 +596,10 @@ async fn main() {
     };
     tokio::spawn(discovery::serve(discovery, map.clone(), features));
 
+    #[cfg(target_os = "linux")]
+    if config.release_idle_gpus {
+        gpu_idle::start(stats.clone(), depth.clone(), host_view.supervisor.clone().map(|host| (host, host_view.state.clone())));
+    }
     let status = Arc::new(Status {
         map,
         sunshine_host: config.sunshine_host.clone(),
@@ -834,6 +849,9 @@ fn finish_quit() -> ! {
     #[cfg(target_os = "linux")]
     if RESTART.load(std::sync::atomic::Ordering::Relaxed) {
         use std::os::unix::process::CommandExt;
+        // The new process shouldn't inherit a library's open files.
+        // SAFETY: only marks descriptors to close when exec succeeds.
+        unsafe { libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC) };
         match xr_setup::restart_command() {
             Ok(mut command) => log::error!("Cannot restart Meteor: {}", command.exec()),
             Err(error) => log::error!("Cannot restart Meteor: {error}"),

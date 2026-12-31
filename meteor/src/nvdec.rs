@@ -227,7 +227,17 @@ pub(crate) struct Api {
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 
 pub(crate) fn api() -> Result<&'static Api, String> {
-    API.get_or_init(load_api).as_ref().map_err(Clone::clone)
+    API.get_or_init(|| {
+        crate::gpu_fence::run(|| {
+            let api = load_api()?;
+            // CUDA opens its GPUs here, for the whole process. An error comes
+            // up again where CUDA is used.
+            // SAFETY: a plain driver call.
+            let _ = unsafe { (api.cu_init)(0) };
+            Ok(api)
+        })
+    })
+    .as_ref().map_err(Clone::clone)
 }
 
 fn load_api() -> Result<Api, String> {
@@ -286,6 +296,7 @@ pub(crate) fn check(what: &str, rc: CuResult) -> Result<(), String> {
 /// for the parser's user-data pointer.
 struct State {
     api: &'static Api,
+    ctx: CuContext,
     decoder: *mut c_void,
     coded: (u32, u32),
     /// The decoded frame's size (the stream's display area).
@@ -446,6 +457,7 @@ impl NvDecoder {
         });
         let mut state = Box::new(State {
             api,
+            ctx,
             decoder: ptr::null_mut(),
             coded: (0, 0),
             surface: (0, 0),
@@ -592,6 +604,31 @@ fn crop_area(area: [i32; 4], crop: [f32; 4]) -> [i32; 4] {
     [left, top, right, bottom]
 }
 
+/// Creates a decoder. NVDEC looks at every NVIDIA GPU when it does.
+///
+/// # Safety
+/// `ctx` must be a live context and `info` fully initialised.
+unsafe fn create_decoder(api: &Api, ctx: CuContext, decoder: &mut *mut c_void, info: &mut DecodeCreateInfo) -> CuResult {
+    struct Lent<T>(T);
+    // SAFETY: this thread waits until the other one is done with them.
+    unsafe impl<T> Send for Lent<T> {}
+    let lent = Lent((ctx, decoder, info));
+    crate::gpu_fence::run(move || {
+        let Lent((ctx, decoder, info)) = { lent };
+        // SAFETY: as the function's; the context is popped where it was pushed.
+        unsafe {
+            let rc = (api.cu_ctx_push)(ctx);
+            if rc != 0 {
+                return rc;
+            }
+            let rc = (api.create_decoder)(decoder, info);
+            let mut popped = ptr::null_mut();
+            (api.cu_ctx_pop)(&mut popped);
+            rc
+        }
+    })
+}
+
 /// New stream format: (re)create the decoder. Returns the number of decode
 /// surfaces for the parser, or 0 on failure.
 unsafe extern "C" fn on_sequence(user: *mut c_void, format: *mut VideoFormat) -> c_int {
@@ -641,8 +678,8 @@ unsafe extern "C" fn on_sequence(user: *mut c_void, format: *mut VideoFormat) ->
         enable_histogram: 0,
         reserved2: [0; 4],
     };
-    // SAFETY: info is fully initialised; the context is current.
-    let rc = unsafe { (state.api.create_decoder)(&mut state.decoder, &mut info) };
+    // SAFETY: info is fully initialised, and the context is the decoder's.
+    let rc = unsafe { create_decoder(state.api, state.ctx, &mut state.decoder, &mut info) };
     if rc != 0 {
         state.error = Some(format!(
             "cuvidCreateDecoder failed (CUDA error {rc}) for {}x{} codec {}",
@@ -802,7 +839,59 @@ pub(crate) fn primary_context() -> Result<(&'static Api, CuContext), String> {
 /// The GPU's name and compute capability, as a file-name-safe key (for
 /// example `sm86-nvidia-geforce-rtx-3090`).
 /// Device 0's compute capability, for example (8, 6) for an RTX 30.
+///
+/// CUDA keeps its GPUs open until the process exits, so on Linux another
+/// process looks, unless CUDA is in use here anyway.
 pub(crate) fn compute_capability() -> Result<(i32, i32), String> {
+    #[cfg(all(target_os = "linux", not(test)))]
+    if API.get().is_none() {
+        static FOUND: std::sync::Mutex<Option<(Option<String>, (i32, i32))>> = std::sync::Mutex::new(None);
+        let chosen = crate::gpu_fence::chosen();
+        let mut found = FOUND.lock().map_err(|e| e.to_string())?;
+        if let Some((gpu, capability)) = found.as_ref()
+            && *gpu == chosen
+        {
+            return Ok(*capability);
+        }
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let output = std::process::Command::new(exe)
+            .arg("--cuda-capability")
+            .args(&chosen)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        let capability = parse_capability(&String::from_utf8_lossy(&output.stdout))
+            .ok_or_else(|| String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("no CUDA GPU").to_string())?;
+        *found = Some((chosen, capability));
+        return Ok(capability);
+    }
+    own_compute_capability()
+}
+
+/// The last line: a driver may print something of its own first.
+#[cfg(target_os = "linux")]
+fn parse_capability(output: &str) -> Option<(i32, i32)> {
+    let (major, minor) = output.lines().last()?.split_once('.')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+/// `--cuda-capability`. Returns the exit code.
+#[cfg(target_os = "linux")]
+pub fn capability_command(gpu: Option<&str>) -> i32 {
+    crate::gpu_fence::choose(gpu);
+    match own_compute_capability() {
+        Ok((major, minor)) => {
+            println!("{major}.{minor}");
+            0
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            1
+        }
+    }
+}
+
+fn own_compute_capability() -> Result<(i32, i32), String> {
     const COMPUTE_CAPABILITY_MAJOR: c_int = 75;
     const COMPUTE_CAPABILITY_MINOR: c_int = 76;
     let api = api()?;
@@ -1261,6 +1350,14 @@ mod tests {
         assert!(floats[0] < floats[(h - 1) * w], "P016 rows were inverted: {:?}", &floats[..w * h]);
         assert!((floats[0] - floats[w * h]).abs() < 0.01);
         assert!((floats[0] - floats[2 * w * h]).abs() < 0.01);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_the_capability_another_process_found() {
+        assert_eq!(parse_capability("a driver's own line\n8.9\n"), Some((8, 9)));
+        assert_eq!(parse_capability(""), None);
+        assert_eq!(parse_capability("libcuda.so.1: not found\n"), None);
     }
 
     #[test]

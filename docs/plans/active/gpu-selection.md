@@ -1,9 +1,10 @@
 # Keep unselected GPUs free (GPU selection and VFIO)
 
 Status: started 2026-12-31. With both patches and the Intel GPU selected, neither
-process opens an NVIDIA GPU, idle or streaming, and both VMs start. NVENC with
-several screens doesn't work while the desktop is on the Intel GPU. AI 3D from
-the host, single-screen NVENC and PCVR are still to be tested.
+process opens an NVIDIA GPU, idle or streaming, and both VMs start. With an NVIDIA
+GPU selected, only that one is opened, and with `release_idle_gpus` it's given back
+after the stream: tested with each of two cards. Native NVENC doesn't work while the
+desktop is on the Intel GPU; PCVR is still to be tested.
 
 A user streams on Intel and gives an NVIDIA GPU to a virtual machine. Meteor
 0.9.3 and its host (preview.8) keep the NVIDIA device files open even with
@@ -136,8 +137,12 @@ Switching from NVIDIA back to Intel therefore frees the GPU after a restart.
 - **Host PyroWave:** NVIDIA's Vulkan driver is hidden from the loader while
   the instance is created, if neither `adapter_name` nor the captured GPU is
   NVIDIA's. The variable is removed again, so launched games see every GPU.
-- **Host encoder:** a chosen encoder other than NVENC no longer falls back to
-  NVENC when another GPU is selected, or the selected one is missing.
+- **Host encoder:** with an Intel or AMD `adapter_name`, automatic selection skips
+  NVENC, and choosing NVENC is an error that names the conflict. Before, NVENC ran
+  on the first NVIDIA GPU whatever `adapter_name` said. To encode on NVIDIA with
+  the desktop on another GPU, `adapter_name` must be the NVIDIA GPU.
+- **Host, selected GPU missing:** NVENC no longer replaces it with another
+  NVIDIA GPU, and the log says which GPU isn't available.
 - **Meteor:** with an Intel or AMD GPU chosen in Depth model configuration, ncnn gets
   that vendor's driver directly.
 
@@ -147,10 +152,18 @@ Nothing changes without an explicit choice. The host part is
 
 ## Limits
 
-- Between two NVIDIA GPUs: NVIDIA's Vulkan driver and CUDA may open both, and
-  native NVENC and NVDEC always use CUDA device 0. Choosing one NVIDIA GPU
-  while the other goes to a VM isn't solved here.
-- `encoder` left automatic still tries NVENC first, whatever `adapter_name`.
+- Keeping the NVIDIA GPUs that weren't chosen closed needs Landlock (Linux
+  5.13). Without it, both programs log a warning and open all of them. Meteor
+  chooses by name, so it can't tell two cards of the same model apart.
+- With the desktop on another GPU, KWin's pictures arrive in normal memory, which
+  the host's native NVENC doesn't take ("native device creation failed 3 times").
+  `encoder = nvenc_legacy` does, but only for one screen: `pipewire_multi.cpp` packs
+  several screens for NVENC only when the desktop is on an NVIDIA GPU. Adding a
+  virtual screen then ends the stream with "Failed to initialize a video encoder on
+  the selected adapter". Not changed here.
+- With the depth model's NVIDIA card in a VM, Meteor doesn't load the model on
+  another card, but it still opens CUDA on the remaining one to decode.
+- NvFBC capture (X11) still opens every NVIDIA GPU.
 - The Vulkan loader must be 1.3.234 or newer; older ones ignore the variable.
 - On a PC with Intel, AMD and NVIDIA GPUs together, Meteor still opens every
   driver: it can't list the third GPU without its driver.
@@ -189,6 +202,124 @@ goes back to the managed host.
 
 ## Left to do
 
-1. With both NVIDIA GPUs on NVIDIA's driver, repeat the measurement.
-2. On NVIDIA: NVENC with one screen, depth in a stream, decoding, PCVR.
-3. AI 3D from the host, decoding on the Intel GPU.
+- Not tested: a paused session (it should keep the card), PCVR, native NVENC with
+  the desktop on an NVIDIA GPU, AI 3D from Meteor on the RTX 4060 Ti or the Intel
+  GPU, AMD.
+
+## Both NVIDIA cards on NVIDIA's driver
+
+Measured on 2026-12-31 with a small test program per library, not with Meteor
+or the host. "Both" means the RTX 4060 Ti and the RTX 3060, whichever one was
+chosen.
+
+| Library | Cards held in use | After closing it |
+|---|---|---|
+| NVML | both | none |
+| NVML, no attach | none, but it can't report on a card | none |
+| Vulkan | both | none, in 0.01–0.03 s |
+| CUDA | both | still both, until the process exits |
+| CUDA with `CUDA_VISIBLE_DEVICES` | the chosen one | still that one, until the process exits |
+| Vulkan with the other card hidden (mount namespace) | the chosen one | none |
+
+Then each library was opened from a thread that Landlock refuses the other
+card's device files. NVML, CUDA, Vulkan and EGL all worked, separately and in one
+process, with either card chosen, and held only that card. A Vulkan device made
+on an ordinary thread afterwards didn't open the other one either. EGL opens both
+cards otherwise, and like CUDA keeps what it opened until the process exits.
+
+What follows from this:
+
+- While idle, NVML and Vulkan could be closed inside the running process, but
+  CUDA and EGL need it to exit.
+- During a stream, one refused thread per library keeps the other card free.
+
+### NVENC and NVDEC need more (2026-12-31)
+
+The first stream on the RTX 4060 Ti with both patches (`nvenc_legacy`) had a
+picture, and Meteor held nothing. But the host held one `/dev/nvidia1` handle, and
+the safety check rightly refused to start the RTX 3060's VM. Encoder sessions weren't
+opened from a refused thread. A test program using the host's own `gpu_fence.h`,
+driver 620.85.02:
+
+| Session opened | RTX 4060 Ti chosen | RTX 3060 chosen |
+|---|---|---|
+| as usual | opens both cards | opens both cards |
+| on a refused thread | only the chosen one | fails: "unsupported device" (NVDEC: "no device") |
+| on a refused thread, with the other card left out of the driver's list | only the chosen one | only the chosen one |
+
+Encoder and decoder behave the same. Each new session opens both cards again;
+encoding 60 frames afterwards on an ordinary thread opens nothing more. Closing
+the session closes the other card.
+
+The failure is a fault in NVIDIA's driver since version 570: both libraries always
+open the listed GPU with the lowest UUID
+([nvidia-container-toolkit#1249](https://github.com/NVIDIA/nvidia-container-toolkit/issues/1249)).
+No version is known to fix it. So the programs define their own `ioctl()`, which
+passes every call on and shortens the driver's answers 0x201 and 0x214, only on
+the refused thread. Nothing outside the two programs changes. That part
+(`card_list`) can go once a driver has the fault fixed; the refused thread is needed
+either way.
+
+### Both cards in real streams (2026-12-31, with `card_list`)
+
+Meteor with `release_idle_gpus`, the host with `encoder = nvenc_legacy`, desktop
+on the Intel GPU, driver 620.85.02, the safety check unchanged:
+
+| Card selected | While streaming, Meteor and host hold | Other card's VM started during the stream |
+|---|---|---|
+| RTX 4060 Ti, no host depth | `nvidia0` only | yes, `vfio-pci` within a second |
+| RTX 3060, AI 3D from Meteor (NVDEC, CUDA, ncnn) | `nvidia1` only | yes, `vfio-pci` within a second |
+
+Both programs held nothing about 42 s after each stream (since shortened, see below). The RTX 4060 Ti's VM
+then started too; an attempt before that had been refused. The RTX 3060's card went
+back to NVIDIA's driver when its VM shut down during a stream.
+
+The `--list-gpus` process still opens every card, for about a second, when Meteor
+starts and when the model window opens. A VM started in that second is refused.
+
+## Releasing the cards while idle
+
+Meteor's part is written (`release_idle_gpus`, off by default):
+
+- `gpu_fence.rs`: opens ncnn/Vulkan, CUDA and each NVDEC decoder without access to
+  the NVIDIA cards that weren't chosen. This doesn't depend on the setting.
+- `ncnn.rs`: with the setting, ncnn stays closed until a headset asks for depth.
+  The menu's GPU list comes from a short-lived `--list-gpus` process.
+- `depth.rs`: a model that has loaded once is offered to headsets by its saved
+  size, and loads for the first depth client.
+- `gpu_idle.rs`: restarts Meteor, and its host with it, after a stream that left
+  an NVIDIA device open: 3 s after its built-in host has no session left. The app ends
+  the session and starts the next one 0.5 s later for some screen changes, hence the
+  wait. A separate host can't be asked: 10 s after the proxy sees the stream as over,
+  which takes 30 s without packets (`UDP_FLOW_IDLE`). For 10 s after that restart
+  the proxy holds connections until the host listens, so a quick reconnect works.
+  On the PC the card was free 7 to 8 s after Disconnect, twice, and reconnecting 11 s
+  after it worked. For about 2 s Meteor itself is gone and a connection fails. It asks the host's `/api/session/status` first: a
+  paused session, or no answer, puts the restart off.
+
+Checked in the container with software Vulkan and a stand-in device file: load,
+restart, idle with nothing open, load on request, restart after it, and no
+further restarts; a model that can't load restarts Meteor once, not repeatedly.
+On the PC, see the table above.
+
+The host's part is in the patch. `METEOR_RELEASE_IDLE_GPUS=1` in its environment,
+which Meteor sets, tells it about the setting:
+
+- `gpu_fence.h`, `gpu_open.cpp`: NVML, CUDA, Vulkan, EGL/GBM and each NVENC session
+  are opened without access to the NVIDIA GPUs that aren't `adapter_name`. The chosen card is then
+  CUDA's only device, number 0, which is the one NVENC uses. This doesn't depend
+  on the setting.
+- `encoder_probe_process.h`: the encoder test runs in a second instance of the
+  host that reports its result and exits. Its log is `encoder-test.log`, next to
+  the host's. If it crashes, or takes over a minute, the host tests by itself as
+  before. A test for a stream that's about to start always runs in the host.
+- `host_stats.cpp`: NVML opens with the first stream. The GPU's name comes from
+  `/proc/driver/nvidia`.
+
+A refused thread can't run setuid programs, so both programs load `nvidia-uvm`
+with `nvidia-modprobe` first if it's missing; CUDA would do that itself.
+
+Checked in the container: the unit tests (selection, a real Landlock refusal,
+the test process with failures and a timeout), a syntax check of the changed host
+files that open GPUs, test encoders or start the host, and that the patch
+applies. Built and run on the PC, see the table above.

@@ -232,11 +232,14 @@ struct SavedState {
     edge_softening: usize,
     edge_alignment: bool,
     contour_cleanup: bool,
+    /// Each model's input and output size, once it has loaded: what a headset
+    /// is offered while the model isn't (`release_idle_gpus`).
+    model_sizes: BTreeMap<String, [usize; 4]>,
 }
 
 impl Default for SavedState {
     fn default() -> Self {
-        SavedState { cpu_inference: false, edgepad_gpu: None, decode: video_decoder::Settings::default(), enabled: true, model: None, rate: 0, model_smoothing: BTreeMap::new(), edge_softening: vda::DEFAULT_SOFTENING, edge_alignment: true, contour_cleanup: true }
+        SavedState { cpu_inference: false, edgepad_gpu: None, decode: video_decoder::Settings::default(), enabled: true, model: None, rate: 0, model_smoothing: BTreeMap::new(), edge_softening: vda::DEFAULT_SOFTENING, edge_alignment: true, contour_cleanup: true, model_sizes: BTreeMap::new() }
     }
 }
 
@@ -322,6 +325,10 @@ pub struct Depth {
     /// is one (or while saving snapshots); decoding continues so an active
     /// stream keeps its video history.
     pub subscribers: AtomicU32,
+    /// `release_idle_gpus`: load the model for the first subscriber, not at startup.
+    lazy: bool,
+    /// A model or a decoder has been opened, so a GPU may be.
+    opened_gpu: AtomicBool,
     save: Option<(PathBuf, u64)>,
 }
 
@@ -335,11 +342,18 @@ impl SavedState {
     }
 }
 
+/// CUDA models run on the default CUDA GPU, whatever GPU was chosen for the
+/// others.
+fn choose_nvidia_gpu(state: &SavedState) {
+    let portable = state.model.as_deref().is_none_or(|m| is_ncnn(m) || vda_vulkan::is_model(m));
+    crate::gpu_fence::choose(state.edgepad_gpu.as_deref().filter(|_| portable && !state.cpu_inference));
+}
+
 impl Depth {
     /// Loads the runtimes, then the selected model in the background. Depth
     /// stays unavailable (and Meteor a plain proxy) if no runtime or model
     /// loads.
-    pub fn start(runtimes: Runtimes, tensorrt: bool, models_dir: PathBuf, save: Option<(PathBuf, u64)>) -> Arc<Depth> {
+    pub fn start(runtimes: Runtimes, tensorrt: bool, models_dir: PathBuf, save: Option<(PathBuf, u64)>, lazy: bool) -> Arc<Depth> {
         let state: SavedState = std::fs::read_to_string(crate::config::state_path())
             .ok()
             .and_then(|text| toml::from_str(&text).ok())
@@ -358,7 +372,9 @@ impl Depth {
         let ncnn_ok = if std::env::var("METEOR_NCNN").as_deref() == Ok("off") {
             false
         } else {
-            match ncnn::init_for(runtimes.ncnn, state.edgepad_gpu.as_deref()) {
+            choose_nvidia_gpu(&state);
+            let ready = if lazy { ncnn::init_later(runtimes.ncnn) } else { ncnn::init_for(runtimes.ncnn, state.edgepad_gpu.as_deref()) };
+            match ready {
                 Ok(source) => {
                     log::info!("Vulkan: {source}");
                     true
@@ -409,6 +425,8 @@ impl Depth {
             latest: Mutex::new(None),
             map_ready: Condvar::new(),
             subscribers: AtomicU32::new(0),
+            lazy,
+            opened_gpu: AtomicBool::new(false),
             save,
         });
         for err in &errors {
@@ -825,6 +843,65 @@ impl Depth {
         self.wake.notify_one();
     }
 
+    /// A headset wants depth now.
+    fn wanted(&self) -> bool {
+        self.subscribers.load(Ordering::Relaxed) > 0 || self.save.is_some()
+    }
+
+    /// Whether a restart would interrupt depth or a download.
+    #[cfg(target_os = "linux")]
+    pub fn working(&self) -> bool {
+        self.wanted() || self.tensorrt_pending.load(Ordering::Relaxed) || self.download.state() == crate::download::State::Running
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn opened_gpu(&self) -> bool {
+        self.opened_gpu.load(Ordering::Relaxed)
+    }
+
+    /// The model to load now. With `lazy` that waits for a headset, which is
+    /// offered the model meanwhile; one whose size isn't known yet has to
+    /// load once first.
+    fn take_pending_model(&self) -> Option<String> {
+        if self.lazy && !self.wanted() {
+            let name = self.pending_model.lock().ok()?.clone()?;
+            if !self.enabled() || self.offer_unloaded(&name) {
+                return None;
+            }
+            // Loading it once was tried before the restart: again would
+            // restart Meteor forever.
+            #[cfg(target_os = "linux")]
+            if crate::gpu_idle::restarted() && self.load_generation.load(Ordering::Relaxed) <= 1 {
+                return None;
+            }
+        }
+        self.pending_model.lock().ok()?.take()
+    }
+
+    fn offer_unloaded(&self, name: &str) -> bool {
+        let Some([iw, ih, w, h]) = self.state.lock().ok().and_then(|s| s.model_sizes.get(name).copied()) else { return false };
+        let offer = Some((name.to_string(), w, h));
+        if let Ok(mut active) = self.active.lock()
+            && *active != offer
+        {
+            *active = offer;
+            if let Ok(mut size) = self.input_size.lock() {
+                *size = Some((iw, ih));
+            }
+            self.set_status(format!("ready: {} loads when 3D starts", model_label(name)));
+        }
+        true
+    }
+
+    fn remember_size(&self, name: &str, input: (usize, usize), output: (usize, usize)) {
+        let size = [input.0, input.1, output.0, output.1];
+        if self.lazy && self.state.lock().is_ok_and(|s| s.model_sizes.get(name) != Some(&size)) {
+            self.update_state(|s| {
+                s.model_sizes.insert(name.to_string(), size);
+            });
+        }
+    }
+
     fn set_status(&self, status: String) {
         if let Ok(mut s) = self.status.lock() {
             *s = status;
@@ -834,6 +911,7 @@ impl Depth {
     fn update_state(&self, change: impl FnOnce(&mut SavedState)) {
         let Ok(mut state) = self.state.lock() else { return };
         change(&mut state);
+        choose_nvidia_gpu(&state);
         let path = crate::config::state_path();
         let text = toml::to_string(&*state).unwrap_or_default();
         if let Err(err) = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text)) {
@@ -862,7 +940,8 @@ impl Depth {
         // The last single-frame model in use, to fall back to.
         let mut fallback: Option<String> = None;
         loop {
-            if let Some(name) = self.pending_model.lock().ok().and_then(|mut p| p.take()) {
+            if let Some(name) = self.take_pending_model() {
+                self.opened_gpu.store(true, Ordering::Relaxed);
                 let generation = self.load_generation.load(Ordering::Relaxed);
                 let cpu = self.cpu_inference();
                 let gpu = self.depth_gpu();
@@ -915,6 +994,11 @@ impl Depth {
                             return;
                         }
                     }
+                    if (is_ncnn(&name) || vda_vulkan::is_model(&name) || interim.as_ref().is_some_and(|(_, m)| is_ncnn(m)))
+                        && let Err(err) = ncnn::open(gpu.as_deref())
+                    {
+                        log::warn!("{err}");
+                    }
                     if cpu {
                         send(false, false, Engine::load(&models_dir, &name, Backend::Cpu, &cache, gpu.as_deref()));
                         return;
@@ -959,6 +1043,9 @@ impl Depth {
                         }
                         if let Ok(mut size) = self.input_size.lock() {
                             *size = Some(loaded.input_size());
+                        }
+                        if !interim {
+                            self.remember_size(&name, loaded.input_size(), loaded.output_size());
                         }
                         let building = match (self.tensorrt_pending.load(Ordering::Relaxed), &loaded) {
                             _ if interim => "; loading Video Depth Anything (the first time builds its TensorRT engines, several minutes)",
@@ -1502,6 +1589,7 @@ impl DepthFeed {
         let prefer_portable=!self.depth.model().is_some_and(|m|is_native_vda(&m)) &&
             if cfg!(windows) { !gpu_name.is_empty() && !gpu_lower.contains("nvidia") }
             else { gpu_lower.contains("amd") || gpu_lower.contains("radeon") || gpu_lower.contains("intel") };
+        self.depth.opened_gpu.store(true,Ordering::Relaxed);
         for backend in settings.candidates(prefer_portable) {
             if self.rejected.contains(&backend) {continue;}
             let auto_device=video_decoder::vaapi_devices().into_iter().find(|(_,label)|label.starts_with("AMD"));

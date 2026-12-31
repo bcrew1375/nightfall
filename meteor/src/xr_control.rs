@@ -404,6 +404,7 @@ async fn connection_supervised(
             .await
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "write timeout"))?;
     };
+    let _connected = Connected::new();
     log::info!("Paired headset authenticated for XR control");
     #[cfg(target_os = "linux")]
     let _runtime_registration = if let Some(root)=runtime_root.as_ref().filter(|_|enable_relay) {
@@ -578,6 +579,21 @@ pub(crate) struct ServiceConfig {
 /// sender also stops the service. Never installs process-wide signal handlers.
 /// Connection teardown cancels relays; service shutdown awaits runtime child
 /// cleanup before returning, including the bounded forced-abort fallback.
+/// A headset holds the control connection, so a PCVR session may be running.
+pub(crate) static CONNECTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+struct Connected;
+impl Connected {
+    fn new() -> Self {
+        CONNECTED.store(true, std::sync::atomic::Ordering::Relaxed);
+        Self
+    }
+}
+impl Drop for Connected {
+    fn drop(&mut self) {
+        CONNECTED.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 pub(crate) async fn serve(
     listener: TcpListener,
     config: ServiceConfig,

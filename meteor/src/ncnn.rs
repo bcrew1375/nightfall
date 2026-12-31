@@ -18,7 +18,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 type Opaque = *mut c_void;
@@ -74,6 +74,116 @@ struct Runtime {
 
 static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
 
+/// `release_idle_gpus`: ncnn isn't open yet, so this answers for the menu.
+static CLOSED: Mutex<Option<Closed>> = Mutex::new(None);
+
+#[derive(Clone)]
+struct Closed {
+    configured: Option<PathBuf>,
+    /// The GPUs there were when `gpus` was made.
+    drivers: Vec<PathBuf>,
+    gpus: Gpus,
+}
+
+/// What `--list-gpus` found.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Gpus {
+    names: Vec<String>,
+    /// The one Auto uses.
+    default: Option<String>,
+    /// Those that run Vulkan VDA.
+    vda: Vec<String>,
+}
+
+/// Leaves ncnn and the GPUs closed until `open`. Looking at the GPUs opens
+/// them, so another process does that and exits.
+pub fn init_later(configured: Option<&Path>) -> Result<String, String> {
+    let drivers = gpu_devices();
+    let gpus = list()?;
+    let found = if gpus.names.is_empty() { "no Vulkan GPU".into() } else { gpus.names.join(", ") };
+    if let Ok(mut closed) = CLOSED.lock() {
+        *closed = Some(Closed { configured: configured.map(Path::to_path_buf), drivers, gpus });
+    }
+    Ok(format!("{found}; closed until a stream needs one"))
+}
+
+/// Opens ncnn after `init_later`; otherwise it's open already.
+pub fn open(selected: Option<&str>) -> Result<(), String> {
+    if RUNTIME.get().is_some() {
+        return Ok(());
+    }
+    let Some(configured) = CLOSED.lock().ok().and_then(|c| c.as_ref().map(|c| c.configured.clone())) else {
+        return Err("ncnn isn't loaded".into());
+    };
+    let source = init_for(configured.as_deref(), selected)?;
+    log::info!("Vulkan: {source}");
+    Ok(())
+}
+
+pub fn is_open() -> bool {
+    RUNTIME.get().is_some()
+}
+
+/// The GPUs while ncnn is closed; None once it's open. They're listed again
+/// when one came or went, for example to a virtual machine.
+fn closed() -> Option<Gpus> {
+    if is_open() {
+        return None;
+    }
+    let mut closed = CLOSED.lock().ok()?;
+    let closed = closed.as_mut()?;
+    let drivers = gpu_devices();
+    if drivers != closed.drivers
+        && let Ok(gpus) = list()
+    {
+        closed.gpus = gpus;
+        closed.drivers = drivers;
+    }
+    Some(closed.gpus.clone())
+}
+
+fn gpu_devices() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = ["/dev/dri", "/proc/driver/nvidia/gpus"]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .collect();
+    found.sort();
+    found
+}
+
+fn list() -> Result<Gpus, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let output = std::process::Command::new(exe).arg("--list-gpus").stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?;
+    parse_list(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+        let text = String::from_utf8_lossy(&output.stderr);
+        format!("can't list the GPUs ({}): {}", output.status, text.lines().last().unwrap_or_default())
+    })
+}
+
+/// The last line: a driver may print something of its own first.
+fn parse_list(output: &str) -> Option<Gpus> {
+    serde_json::from_str(output.lines().last()?).ok()
+}
+
+/// `--list-gpus`. Returns the exit code.
+pub fn list_command(configured: Option<&Path>) -> i32 {
+    if let Err(err) = init_for(configured, None) {
+        eprintln!("{err}");
+        return 1;
+    }
+    let names = gpu_names();
+    let vda = names.iter().filter(|name| crate::vda_vulkan::gpu_supported(Some(name))).cloned().collect();
+    let gpus = Gpus { default: resolved_gpu_name(None).ok(), vda, names };
+    println!("{}", serde_json::to_string(&gpus).unwrap_or_default());
+    0
+}
+
+/// Whether Vulkan VDA runs on `gpu`, while ncnn is closed.
+pub fn closed_vda_support(gpu: Option<&str>) -> Option<bool> {
+    closed().map(|gpus| gpu.is_some_and(|gpu| gpus.vda.iter().any(|name| name == gpu)))
+}
+
 /// Opens ncnn and its Vulkan instance once. Returns a description.
 #[cfg(test)]
 pub fn init(configured: Option<&Path>) -> Result<String, String> {
@@ -83,7 +193,7 @@ pub fn init(configured: Option<&Path>) -> Result<String, String> {
 /// As `init`, for the GPU the user selected: the drivers of other GPUs stay
 /// closed when that's possible.
 pub fn init_for(configured: Option<&Path>, selected: Option<&str>) -> Result<String, String> {
-    match RUNTIME.get_or_init(|| load(configured, selected)) {
+    match RUNTIME.get_or_init(|| crate::gpu_fence::run(|| load(configured, selected))) {
         Ok(runtime) => Ok(runtime.description.clone()),
         Err(err) => Err(err.clone()),
     }
@@ -278,6 +388,9 @@ fn open_driver(api: &Api, driver: &Path) -> Option<Vec<String>> {
 /// Names persist across driver enumeration changes; never silently substitute
 /// another device for an explicit user selection.
 pub fn gpu_names() -> Vec<String> {
+    if let Some(gpus) = closed() {
+        return gpus.names;
+    }
     runtime().map(|r|{
         let mut seen=std::collections::HashSet::new();
         r.devices.iter().enumerate().filter(|(i,_)| {
@@ -290,6 +403,12 @@ pub fn gpu_index(requested: Option<&str>) -> Result<c_int,String> {
     let r=runtime()?;check_opened(r,requested)?;resolve_device(&r.devices,r.device,requested)
 }
 pub fn resolved_gpu_name(requested: Option<&str>) -> Result<String,String> {
+    if let Some(gpus) = closed() {
+        return match requested {
+            Some(name) => gpus.names.into_iter().find(|n|n==name).ok_or_else(||format!("Selected Vulkan GPU is unavailable: {name}")),
+            None => gpus.default.ok_or_else(||"No hardware Vulkan GPU available".into()),
+        };
+    }
     let r=runtime()?;
     check_opened(r,requested)?;
     if r.device<0 {return Err("No hardware Vulkan GPU available".into());}
@@ -508,6 +627,14 @@ impl Drop for NcnnModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_gpu_list_after_a_drivers_own_output() {
+        let gpus = Gpus { names: vec!["Intel".into(), "NVIDIA".into()], default: Some("NVIDIA".into()), vda: vec!["NVIDIA".into()] };
+        let text = format!("a warning\n{}\n", serde_json::to_string(&gpus).unwrap());
+        assert_eq!(parse_list(&text), Some(gpus));
+        assert_eq!(parse_list(""), None);
+    }
 
     #[test]
     fn reads_the_recorded_input_size() {

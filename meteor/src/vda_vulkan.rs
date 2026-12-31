@@ -242,6 +242,9 @@ pub fn available_for(id: &str) -> bool {
     api(id).is_ok()
 }
 pub fn gpu_supported(gpu: Option<&str>) -> bool {
+    if let Some(supported) = crate::ncnn::closed_vda_support(gpu) {
+        return supported && available();
+    }
     match (vulkan_api(), crate::ncnn::gpu_index(gpu)) {
         (Ok(api), Ok(index)) => unsafe { (api.supported)(index) != 0 },
         _ => false,

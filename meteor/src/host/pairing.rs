@@ -142,7 +142,7 @@ fn decode_hex(value: &str, max: usize) -> Result<Vec<u8>, String> {
     if value.is_empty() || value.len()%2!=0 || value.len()>max*2 || !value.bytes().all(|b|b.is_ascii_hexdigit()) { return Err("Invalid pairing encoding".into()); }
     (0..value.len()).step_by(2).map(|i|u8::from_str_radix(&value[i..i+2],16).map_err(|_|"Invalid pairing encoding".into())).collect()
 }
-fn basic_auth(user: &str, password: &str) -> String {
+pub(super) fn basic_auth(user: &str, password: &str) -> String {
     const DIGITS: &[u8;64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let raw = format!("{user}:{password}"); let mut out = String::from("Basic ");
     for chunk in raw.as_bytes().chunks(3) {

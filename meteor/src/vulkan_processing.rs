@@ -227,6 +227,7 @@ impl Processor {
             return Err("Invalid Vulkan processing dimensions".into());
         }
         let api = api()?;
+        crate::ncnn::open(gpu)?;
         let name = crate::ncnn::resolved_gpu_name(gpu)?;
         let index = crate::ncnn::gpu_index(Some(&name))?;
         let mut error = [0 as c_char; 1024];
