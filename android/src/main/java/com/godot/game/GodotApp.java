@@ -211,12 +211,24 @@ public class GodotApp extends GodotActivity {
 		return true;
 	}
 
+	// TEMPORARY: remove once Nightfall uses a Godot release that includes
+	// https://github.com/godotengine/godot/pull/126438 (not in 4.7.2 or 4.8).
+	// Until then, Godot leaks two of its 1200 input event slots on every mouse
+	// click, and after about 600 clicks it drops all keys, clicks and gamepad
+	// buttons. It ignores these two events anyway: ACTION_DOWN and ACTION_UP
+	// carry the click.
+	private static boolean isLeakedByGodot(MotionEvent event) {
+		int action = event.getActionMasked();
+		return action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE;
+	}
+
 	@Override public boolean dispatchTouchEvent(MotionEvent event) {
 		return dispatchRelativeMouse(event) || super.dispatchTouchEvent(event);
 	}
 	@Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
 		if (dispatchRelativeMouse(event)) return true;
 		if (BrowserPrototype.physicalGamepadMotion(event)) return true;
+		if (isLeakedByGodot(event)) return true;
 		return super.dispatchGenericMotionEvent(event);
 	}
 	public static native void initializeMoonlightJNI();
