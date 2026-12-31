@@ -46,12 +46,108 @@ var _tab_preview: TabDragPreview
 var _tab_drag_title := ""
 var _tab_drag_point := Vector3.ZERO
 
-## The dragged tab's label while a tab is being dragged, else "".
+## The label by the pointer: the dragged tab's, a screen's width while its
+## corner is dragged or how far and which way it is while it is moved, else "".
 func tab_drag_title() -> String:
+	if _corner_dragged(): return width_label(main.grabbed_corner_screen.mesh_size.x)
+	if _screen_dragged(): return place_label(WorkspaceStability.direction_from(WorkspaceStability.centre_of(main), main.grabbed_node.global_position))
 	return _tab_drag_title
 
+## Whether the thumbstick can take the number on that label up, and down; empty
+## when it does nothing to it.
+func tab_drag_stick() -> Array:
+	if not _stick_sets_number(): return []
+	var limits := _number_limits()
+	var value := _held_number()
+	return [value < limits.y - 0.001, value > limits.x + 0.001]
+
+var _stick := StickSteps.new()
+## A stick pushed while a screen is held doesn't scroll, nor once let go until it is back.
+var _stick_was_for_screen := false
+
+## Held by a corner the thumbstick sets a screen's width, by a bar its distance,
+## unless the grid decides that.
+func _stick_sets_number() -> bool:
+	if not main.is_xr_active or main._is_using_hands: return false
+	if main.controller_mapper and main.controller_mapper.is_active(): return false
+	if main.virtual_keyboard and main.virtual_keyboard.trackpad_active: return false
+	if _corner_dragged(): return true
+	if not _screen_dragged() or _screen_grab == null: return false
+	return _screen_grab.free or main.grabbed_node == main.primary_screen or not main.settings.lays_out_grid()
+
+func _held_number() -> float:
+	return main.grabbed_corner_screen.mesh_size.x if _corner_dragged() else main.placement_grid.distance(main.grabbed_node)
+
+## The least and most it goes to.
+func _number_limits() -> Vector2:
+	if not _corner_dragged(): return _distance_limits()
+	var screen: VRScreen = main.grabbed_corner_screen
+	if screen.corner_limits != Vector2.ZERO: return screen.corner_limits
+	return ReachLimit.width_limits(screen.mesh_size.x / maxf(screen.mesh_size.y, 0.01), main.placement_grid.distance(screen), _most_share(screen))
+
+## How many times as wide as it is far away a screen may be.
+func _most_share(screen: VRScreen) -> float:
+	return ScreenSnap.MOST_ROUND if screen.curvature >= 2 and main.settings.snaps_around() else ReachLimit.MOST_SHARE
+
+## How near and far the held screen can be.
+func _distance_limits() -> Vector2:
+	var limits := ReachLimit.distance_limits(main.grabbed_node.mesh_size, _most_share(main.grabbed_node))
+	if main.grabbed_node != main.primary_screen or _screen_grab == null or _screen_grab.free: return limits
+	var carried: Vector2 = main.placement_grid.carry_limits(main.grab_start_primary_transform, main.grab_group_start_transforms)
+	var both := Vector2(maxf(limits.x, carried.x), minf(limits.y, carried.y))
+	return both if both.x <= both.y else limits
+
+func _held_stick() -> Vector2:
+	var hand = main.left_hand if _active_hand == "left" else main.right_hand
+	return hand.get_vector2("primary") if hand else Vector2.ZERO
+
+## The number the thumbstick asks for this frame, or 0.
+func _stick_number() -> float:
+	if not _stick_sets_number(): return 0.0
+	var steps := _stick.step(_held_stick(), main.get_process_delta_time())
+	if steps == 0: return 0.0
+	var limits := _number_limits()
+	return StickSteps.stepped(_held_number(), steps, limits.x, limits.y)
+
 func tab_drag_point() -> Vector3:
+	if _corner_dragged(): return main.grabbed_corner_screen.corner_handles[main.grabbed_corner_idx].global_position
+	if _screen_dragged():
+		if _held_bar == ScreenTabStrip.BAR_ACTION: return main.screen_sources.menu_for_screen(main.grabbed_node).bar_position()
+		if _held_bar == SideGrabBars.ACTION and main.screen_shortcuts.side_bars.side != 0: return main.screen_shortcuts.side_bars.position()
+		return main.grabbed_node.grab_bar.global_position
 	return _tab_drag_point
+
+## How the label is turned: a held screen's lies along it, also where it curves.
+## Null for a tab, whose label faces the viewer.
+func tab_drag_angle() -> Variant:
+	var screen: VRScreen = null
+	if _corner_dragged(): screen = main.grabbed_corner_screen
+	elif _screen_dragged(): screen = main.grabbed_node
+	if screen == null: return null
+	var front := -screen.get_cylinder_normal_at(tab_drag_point()).normalized()
+	var right := screen.global_basis.y.cross(front).normalized()
+	return Basis(right, front.cross(right), front)
+
+func _corner_dragged() -> bool:
+	return main.grabbed_corner_idx >= 0 and is_instance_valid(main.grabbed_corner_screen)
+
+func _screen_dragged() -> bool:
+	return is_instance_valid(main.grabbed_node) and main.grabbed_node is VRScreen and not main.grabbed_node.room_held \
+		and main.placement_grid != null
+
+static func width_label(metres: float) -> String:
+	return "%.1f m wide" % metres
+
+## `from`: WorkspaceStability.direction_from(). With the width, all it takes to put a
+## screen back in the same place.
+static func place_label(from: Vector3) -> String:
+	var ways: PackedStringArray = []
+	var aside := roundi(from.y)
+	var up := roundi(from.z)
+	if aside != 0: ways.append("%d° %s" % [absi(aside), "right" if aside > 0 else "left"])
+	if up != 0: ways.append("%d° %s" % [absi(up), "up" if up > 0 else "down"])
+	return "%.1f m\n%s" % [from.x, " · ".join(ways) if not ways.is_empty() else "straight ahead"]
+
 var _drag_scroll := ControllerDragScroll.new()
 var _drag_scroll_screen: VRScreen
 var _drag_scroll_browser: RefCounted
@@ -463,7 +559,7 @@ func handle_pointer_interaction():
 	if chord_enabled and not _double_click_chord_active and raw_clicking and is_gripping \
 	and _trigger_press_msec >= 0 and _grip_press_msec >= 0 \
 	and absi(_trigger_press_msec - _grip_press_msec) <= DOUBLE_CLICK_CHORD_MSEC \
-	and not main.was_clicking and not main.was_right_clicking:
+	and not main.was_clicking and not main.was_right_clicking and main.grabbed_node == null and main.grabbed_corner_idx < 0:
 		if _send_double_click_chord(active_raycast):
 			_double_click_chord_active = true
 			_click_pending_release = false
@@ -538,6 +634,18 @@ func handle_pointer_interaction():
 	var on_primary_shortcut = shortcut_target.role == &"screen_shortcut" and shortcut_target.screen == main.primary_screen
 	var tab_menu = main.screen_sources.menu_for_screen(shortcut_target.screen) if shortcut_target.role == &"screen_tab" else null
 	var on_primary_tab = tab_menu != null
+	if grip_pressed_edge:
+		# On a grab bar or a corner the grip takes hold of the screen. Neither that press nor
+		# one during a drag is a right-click, wherever the pointer goes next.
+		_grip_claimed = main.grabbed_node != null or main.grabbed_corner_idx >= 0 or shortcut_target.role in [&"grab_bar", &"corner"]
+		if shortcut_target.role == &"corner" and can_grip_corner(shortcut_target.screen) and not raw_clicking and not pad_blocking and not tp_blocking:
+			_grab_corner(shortcut_target, true)
+		elif shortcut_target.role == &"grab_bar" and can_grip_bar(shortcut_target.screen) and not raw_clicking and not pad_blocking and not tp_blocking:
+			_grab_screen(shortcut_target, active_raycast)
+			_screen_grab.free = true
+			if main.grabbed_node == main.primary_screen:
+				main.grab_start_primary_transform = main.primary_screen.global_transform
+				_take_along(true)
 	# A drag started on the grab bar/corner owns this press until release.
 	# The ray can pass over a shortcut as the screen moves underneath it, and
 	# was_clicking may be cleared by another target branch during that motion.
@@ -604,7 +712,7 @@ func handle_pointer_interaction():
 			_click_pending_release = true
 
 	if main.is_xr_active:
-		var right_click_ready = is_gripping and not _double_click_chord_active
+		var right_click_ready = is_gripping and not _grip_claimed and not _double_click_chord_active
 		if chord_enabled:
 			# Give a newly pressed grip 80 ms to become a chord. Also avoid
 			# starting a right-click while trigger is held outside the window;
@@ -637,7 +745,7 @@ func handle_pointer_interaction():
 			if not _browser_right_click: main.stream_backend.send_mouse_button_event(8, 3)
 			_browser_right_click = false
 			main.was_right_clicking = false
-		elif chord_enabled and grip_released_edge and not chord_completed_this_frame \
+		elif chord_enabled and grip_released_edge and not _grip_claimed and not chord_completed_this_frame \
 		and not _double_click_chord_active \
 		and not raw_clicking and now_msec - _grip_press_msec <= DOUBLE_CLICK_CHORD_MSEC \
 		and main.right_click_cooldown <= 0.0:
@@ -781,7 +889,9 @@ func handle_pointer_interaction():
 		if main.virtual_keyboard and main.virtual_keyboard.visible and t.role == &"panel" and parent == main.virtual_keyboard.mesh_instance:
 			pointer_on_ui = true
 
-		if t.role == &"grab_bar" and parent != main.grabbed_bar:
+		if t.role == &"grab_bar" and t.action == ScreenTabStrip.BAR_ACTION:
+			main.screen_sources.menu_for_screen(t.screen).set_hover(t.action)
+		elif t.role == &"grab_bar" and t.action != SideGrabBars.ACTION and parent != main.grabbed_bar:
 			_set_grab_bar_color(parent, _bar_base_color(parent.get_parent()), 0.15)
 
 		is_now_clicking = false if scrolling else _is_now_clicking()
@@ -990,12 +1100,7 @@ func handle_pointer_interaction():
 				p_area.monitoring = true
 				p_area.monitorable = true
 			if is_now_clicking and main.grabbed_corner_idx < 0 and not main.grabbed_node and not mid_content_drag:
-				main.grabbed_corner_idx = corner_idx
-				main.grabbed_corner_screen = t.screen
-				var opposite_idx = 3 - corner_idx
-				var opposite = t.screen.corner_handles[opposite_idx]
-				main.corner_anchor_world = opposite.global_position
-				_set_corner_color(parent, Color.WHITE, 0.4)
+				_grab_corner(t, false)
 				main.was_clicking = true
 			elif main.grabbed_corner_idx < 0 and corner_idx != main.grabbed_corner_idx:
 				_set_corner_color(parent, Color.WHITE, 0.15)
@@ -1003,25 +1108,10 @@ func handle_pointer_interaction():
 
 		elif t.role == &"grab_bar":
 			if is_now_clicking and not main.grabbed_node and main.grabbed_corner_idx < 0 and not mid_content_drag:
-				main.grabbed_node = parent.get_parent()
-				main.grabbed_bar = parent
-				var grab_point = active_raycast.get_collision_point()
-				main.grab_distance = (grab_point - active_raycast.global_position).length()
-				main.grab_offset = main.grabbed_node.global_position - grab_point
-				main.grab_start_hand_pos = active_raycast.global_position
-				main.grab_start_node_pos = main.grabbed_node.global_position
-				main.grab_forward = -active_raycast.global_transform.basis.z
-				if main.is_xr_active:
-					main.grab_start_hand_basis = active_raycast.global_transform.basis
-					main.grab_start_node_basis = main.grabbed_node.global_transform.basis
-					main.grab_start_node_euler = main.grabbed_node.rotation
-				main.grab_group_start_transforms.clear()
+				_grab_screen(t, active_raycast)
 				if main.grabbed_node == main.primary_screen:
 					main.grab_start_primary_transform = main.primary_screen.global_transform
-					for other in main.screens:
-						if other != main.primary_screen:
-							main.grab_group_start_transforms[other] = other.global_transform
-				_set_grab_bar_color(parent, _bar_base_color(parent.get_parent()), 0.3)
+					_take_along(false)
 				main.was_clicking = true
 			return
 
@@ -1098,9 +1188,13 @@ func process_pointer_frame(delta: float):
 		for screen in main.screens:
 			main.screen_shortcuts.refresh_visuals(screen)
 
+## How much nearer the pointer may meet another screen than a bar that hangs over it.
+const BAR_BEHIND := 0.5
+const SCREEN_ROLES: Array[StringName] = [&"screen", &"screen_tab", &"grab_bar", &"corner", &"screen_shortcut"]
+
+## Points at what is seen: the screen drawn in front (ScreenOrder), not the surface the
+## pointer meets first, and any control drawn over that.
 func _prioritize_tab_overlay() -> void:
-	# Controls are composited above video even when another screen's physics
-	# surface is slightly nearer. Match that ordering for raised-screen bars.
 	if is_instance_valid(_tab_priority_ray):
 		for collider in _tab_ray_exclusions:
 			if is_instance_valid(collider): _tab_priority_ray.remove_exception(collider)
@@ -1110,40 +1204,73 @@ func _prioritize_tab_overlay() -> void:
 	if not ray or not ray.is_inside_tree(): return
 	ray.force_raycast_update()
 	if not ray.is_colliding(): return
-	var target := PointerTarget.resolve(ray.get_collider())
-	if target.role != &"screen" and not (target.role == &"screen_tab" and target.action == &"hover"): return
-	var first_point := ray.get_collision_point()
+	var hits := _screen_hits(ray)
+	var chosen := _seen_hit(hits)
+	if chosen == 0 or hits.is_empty(): return
 	var skipped: Array[CollisionObject3D] = []
-	var hover_fallback: Array[CollisionObject3D] = []
+	for hit in hits if chosen < 0 else hits.slice(0, chosen): skipped.append(hit.collider)
+	_use_overlay_exclusions(ray, skipped)
+
+## Everything of the screens the pointer goes through, nearest first, up to anything else:
+## the menu, the keyboard and other targets keep their priority.
+func _screen_hits(ray: RayCast3D) -> Array[Dictionary]:
+	var hits: Array[Dictionary] = []
 	var excluded: Array[RID] = []
 	var collider: CollisionObject3D = ray.get_collider()
-	for attempt in range(8):
-		skipped.append(collider)
+	var at := ray.get_collision_point()
+	for attempt in ScreenOrder.MOST_HITS:
+		var target := PointerTarget.resolve(collider)
+		if target.screen == null or target.role not in SCREEN_ROLES: break
+		# From behind there is nothing of it to see.
+		if hits.is_empty() or ScreenOrder.faces(target.screen, ray.global_position):
+			hits.append({"collider": collider, "at": at, "role": target.role, "screen": target.screen,
+				"hover": target.role == &"screen_tab" and target.action == &"hover",
+				"top": target.role == &"screen_tab" or target.action == ScreenTabStrip.BAR_ACTION,
+				"order": ScreenOrder.order_of(main, target.screen)})
 		excluded.append(collider.get_rid())
 		var query := PhysicsRayQueryParameters3D.create(ray.global_position,
 			ray.to_global(ray.target_position), ray.collision_mask, excluded)
 		query.collide_with_areas = ray.collide_with_areas
 		query.collide_with_bodies = ray.collide_with_bodies
 		var hit := ray.get_world_3d().direct_space_state.intersect_ray(query)
-		if hit.is_empty():
-			if not hover_fallback.is_empty(): _use_overlay_exclusions(ray, hover_fallback)
-			return
-		var overlay := PointerTarget.resolve(hit.collider)
-		var screen_control: bool = overlay.role in [&"grab_bar", &"corner"] and overlay.screen != null
-		if screen_control:
-			if first_point.distance_to(hit.position) > 0.5: return
-			if overlay.screen.global_basis.z.dot(ray.global_position - overlay.screen.global_position) <= 0: return
-		var own_tab: bool = overlay.role == &"screen_tab" and overlay.screen == target.screen
-		if screen_control or (own_tab and overlay.action != &"hover"):
-			_use_overlay_exclusions(ray, skipped)
-			return
-		if own_tab and overlay.action == &"hover" and hover_fallback.is_empty():
-			hover_fallback.assign(skipped)
-		# Skip only video and non-actionable tab-hover backgrounds. Menus,
-		# buttons and other actual interaction targets keep their priority.
-		if overlay.role != &"screen" and not (overlay.role == &"screen_tab" and overlay.action == &"hover"): return
+		if hit.is_empty(): break
 		collider = hit.collider
-	if not hover_fallback.is_empty(): _use_overlay_exclusions(ray, hover_fallback)
+		at = hit.position
+	return hits
+
+## Which of them is seen there, or -1: only controls of covered screens.
+func _seen_hit(hits: Array[Dictionary]) -> int:
+	if hits.is_empty(): return -1
+	var picture := -1
+	for i in hits.size():
+		if hits[i].role == &"screen" and (picture < 0 or hits[i].order > hits[picture].order): picture = i
+	var front := maxi(picture, 0)
+	var control := -1
+	for i in hits.size():
+		# An open menu is one piece: between its buttons the pointer doesn't go through it.
+		if hits[i].role == &"screen" or (hits[i].hover and not _menu_open(hits[i].screen)): continue
+		if (control < 0 or hits[i].order > hits[control].order or (hits[i].order == hits[control].order and hits[control].hover)) \
+				and _shows_over(hits[i], hits, front): control = i
+	if control >= 0: return control
+	# The strip that brings up a screen's menu: over its own picture, or met first but for
+	# a covered screen, also where that one sticks out above. Of two, that of the one in front.
+	var on_rim: bool = picture >= 0 and ScreenOrder.control_hidden(main, hits[picture].screen, hits[picture].at)
+	var strip := -1
+	for i in hits.size():
+		if not hits[i].hover or (strip >= 0 and hits[i].order <= hits[strip].order): continue
+		if (picture >= 0 and hits[i].screen == hits[picture].screen) or ((i == 0 or picture < 0 or on_rim \
+				or ScreenOrder.sticks_out(main, hits[picture].screen, hits[i].screen, hits[i].at)) and _shows_over(hits[i], hits, front)): strip = i
+	return strip if strip >= 0 else picture
+
+func _menu_open(screen: VRScreen) -> bool:
+	var shortcuts = main.get("screen_shortcuts")
+	return shortcuts != null and shortcuts.browser_is_revealed(screen)
+
+## Whether a control is seen over what is in front there.
+func _shows_over(hit: Dictionary, hits: Array[Dictionary], front: int) -> bool:
+	# The menu's buttons are only there while it is shown.
+	if hit.order < hits[front].order and hit.role != &"screen_tab" and hits[0].at.distance_to(hit.at) > BAR_BEHIND: return false
+	return not ScreenOrder.control_hidden(main, hit.screen, hit.at, hit.top)
 
 func _use_overlay_exclusions(ray: RayCast3D, colliders: Array[CollisionObject3D]) -> void:
 	_tab_ray_exclusions.assign(colliders)
@@ -1161,18 +1288,29 @@ func _reveal_contextual_screen_controls() -> void:
 		return
 	if main.grabbed_node is VRScreen:
 		main.screen_shortcuts.reveal_controls(main.grabbed_node)
+		# The bar in hand is part of the controls above the screen.
+		if _held_bar == ScreenTabStrip.BAR_ACTION: main.screen_shortcuts.reveal_browser(main.grabbed_node)
+		elif _held_bar == SideGrabBars.ACTION: main.screen_shortcuts.side_bars.hold()
 		return
 	var raycast := get_active_raycast()
-	if not raycast or not raycast.is_colliding():
+	if not raycast: return
+	main.screen_shortcuts.side_bars.point(raycast, _nothing_pressed())
+	if not raycast.is_colliding():
 		return
 	var target := PointerTarget.resolve(raycast.get_collider())
-	if target.role == &"screen_tab":
+	if target.action == SideGrabBars.ACTION: return
+	if target.role == &"screen_tab" or target.action == ScreenTabStrip.BAR_ACTION:
 		main.screen_shortcuts.hover_browser(target.screen)
 	elif target.role in [&"grab_bar", &"corner", &"screen_shortcut"]:
 		main.screen_shortcuts.hover_controls(target.screen)
 	elif target.role == &"screen":
 		# Shows the screen's grab bar while pointing at it, without its corner handles.
 		main.screen_shortcuts.hover_grab(target.screen)
+
+## No press, drag or placing is under way, which a bar coming up could get in the way of.
+func _nothing_pressed() -> bool:
+	return not (_is_now_clicking() or _is_now_gripping() or main.was_clicking or main.was_right_clicking \
+		or _tab_drag.active or _drag_scroll.active or main.screen_sources.placement_active())
 
 func _is_hand_on_screen(hand: String) -> bool:
 	var rc = main.hand_raycast if hand == "right" else main.left_hand_raycast
@@ -1353,6 +1491,85 @@ func _point_in_ui_rect(p: Vector2, btn: Button) -> bool:
 	return p.x >= gp.x and p.x <= gp.x + btn.size.x \
 		and p.y >= gp.y and p.y <= gp.y + btn.size.y
 
+## The screen being dragged by its bar (see ScreenGrab).
+var _screen_grab: ScreenGrab
+## The grip press now held isn't a right-click.
+var _grip_claimed := false
+
+## Whether the grip can take hold of this screen by its bar. In a 3D room that
+## holds it, it can't be moved. Lock Screens hides the others' bars, and the
+## primary only moves with them then: with the grip, only in Grid Mode.
+func can_grip_bar(screen: VRScreen) -> bool:
+	if main.settings.secondary_screens_locked and main.screens.size() > 1 and not main.settings.grid_mode_enabled: return false
+	return main.is_xr_active and screen != null and not screen.move_locked() and not main.was_clicking \
+		and not main.was_right_clicking and main.grabbed_node == null and main.grabbed_corner_idx < 0
+
+## Whether the grip can resize this screen by a corner, as the trigger does.
+func can_grip_corner(screen: VRScreen) -> bool:
+	return main.is_xr_active and screen != null and not screen.move_locked() and not screen.controls_locked() \
+		and not main.was_clicking and not main.was_right_clicking and main.grabbed_node == null and main.grabbed_corner_idx < 0
+
+## Whether the held corner was taken with the grip, which then holds it.
+var _corner_by_grip := false
+
+func _grab_corner(target: Dictionary, by_grip: bool) -> void:
+	_corner_by_grip = by_grip
+	main.grabbed_corner_idx = target.corner_idx
+	main.grabbed_corner_screen = target.screen
+	main.corner_anchor_world = target.screen.corner_handles[3 - target.corner_idx].global_position
+	_set_corner_color(target.node, Color.WHITE, 0.4)
+
+## The held screen as arranged, and the turn the grip had given it, when taken.
+var _grab_start_arranged := Transform3D.IDENTITY
+var _grab_start_own_turn := Quaternion.IDENTITY
+
+## Which bar the held screen was taken by: the action of the one above or beside it, or "".
+var _held_bar: StringName = &""
+
+## Takes hold of the pointed-at bar's screen, where the pointer meets the bar.
+func _grab_screen(target: Dictionary, active_raycast: RayCast3D) -> void:
+	var bar: MeshInstance3D = target.screen.grab_bar
+	_held_bar = target.action
+	_stick = StickSteps.new()
+	main.grabbed_node = target.screen
+	main.grabbed_bar = bar
+	var grab_point = active_raycast.get_collision_point()
+	main.grab_distance = (grab_point - active_raycast.global_position).length()
+	main.grab_offset = main.grabbed_node.global_position - grab_point
+	main.grab_start_hand_pos = active_raycast.global_position
+	main.grab_start_node_pos = main.grabbed_node.global_position
+	main.grab_forward = -active_raycast.global_transform.basis.z
+	if main.is_xr_active:
+		main.grab_start_hand_basis = active_raycast.global_transform.basis
+		main.grab_start_node_basis = main.grabbed_node.global_transform.basis
+		main.grab_start_node_euler = main.grabbed_node.rotation
+	main.grab_group_start_transforms.clear()
+	var arranged: Transform3D = main.grabbed_node.arranged_transform()
+	_grab_start_arranged = arranged
+	_grab_start_own_turn = main.grabbed_node.own_turn
+	_screen_grab = ScreenGrab.new(main.grabbed_node.global_transform, grab_point,
+		active_raycast.global_transform, _held_round(), arranged.basis,
+		main.grabbed_node is VRScreen and main.settings.snaps_around() and not main.grabbed_node.room_held)
+	var primary: VRScreen = main.primary_screen
+	if primary != null and main.grabbed_node != primary and main.grabbed_node is VRScreen:
+		_screen_grab.lean_with(primary.global_basis, primary.arranged_transform().basis)
+	_set_grab_bar_color(bar, _bar_base_color(main.grabbed_node), 0.3)
+
+## Around You: the screens attached to the primary when it was taken hold of.
+var _attached := []
+
+func _take_along(by_grip: bool) -> void:
+	for other in main.placement_grid.taken_along(by_grip):
+		main.grab_group_start_transforms[other] = other.global_transform
+	_attached = ScreenPlacementController.attached(main)
+
+## What the held screen goes round: the centre, or in a 3D room that holds it the viewer.
+func _held_round() -> Vector3:
+	return main.xr_camera.global_position if main.grabbed_node.room_held else WorkspaceStability.centre_of(main).origin
+
+func _is_still_holding() -> bool:
+	return _is_now_gripping() if main.grabbed_node is VRScreen and _screen_grab != null and _screen_grab.free else _is_now_clicking()
+
 func handle_grab():
 	if not main.grabbed_node:
 		return
@@ -1364,24 +1581,76 @@ func handle_grab():
 	var moved: Vector3 = lateral * 6.0 + depth * 12.0
 	var cam_pos = main.xr_camera.global_position
 	var target: Vector3 = main.grab_start_node_pos + moved
-	if main.grabbed_node is VRScreen and main.grabbed_node.room_held and main.environment_manager:
-		_turn_room(target)
-		return
-	var reachable := ReachLimit.clamp_position(target, cam_pos, ReachLimit.limit_for(main.grabbed_node))
-	if not reachable.is_equal_approx(target):
-		# Held at the limit: move the start so pulling back answers at once.
-		main.grab_start_node_pos = reachable - moved
-	main.grabbed_node.global_position = reachable
-	main.grabbed_node.rotation.y = atan2(cam_pos.x - main.grabbed_node.global_position.x, cam_pos.z - main.grabbed_node.global_position.z)
+	var pointed: bool = main.grabbed_node is VRScreen and _screen_grab != null
+	var on_surface_grid: bool = main.placement_grid != null and ScreenPlacementGrid.single_surface(main.placement_grid.shape())
+	var secondary: bool = main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen
+	var held_hand := Transform3D.IDENTITY
+	if pointed:
+		var had_started := _screen_grab.started
+		var asked := _stick_number()
+		if asked > 0.0:
+			_screen_grab.set_away(asked)
+			if not secondary and main.workspace_stability: main.workspace_stability.chosen_distance = asked
+		if not _screen_grab.start(active_raycast.global_transform):
+			# Only a click so far: nothing moves, and nothing leaves the grid.
+			if not _is_still_holding():
+				if _screen_grab.free and _is_now_clicking(): _pointer_rearm_required = true
+				_end_grab()
+			return
+		if not had_started and _screen_grab.free:
+			main.placement_grid.take_off_grid(main.grabbed_node)
+		elif not had_started and secondary:
+			main.grabbed_node.grid_mode = main.settings.grid_mode_enabled # Back on it after the grip.
+			if main.settings.snaps_around() and not main.grabbed_node.room_held:
+				var snap := ScreenSnap.new(main.grabbed_node.framed_size(), main.grabbed_node.curvature, _distance_limits())
+				var others := ScreenSnap.others_of(main.screens, main.grabbed_node, _held_round())
+				_screen_grab.line_up = func(at: Vector3, distance_set: bool) -> Variant:
+					var pose: Variant = snap.line_up(at, others, distance_set)
+					return null if pose == null else [pose, snap.turned]
+		_screen_grab.on_grid = secondary and on_surface_grid and not _screen_grab.free
+		held_hand = _screen_grab.steady(active_raycast.global_transform, main.get_process_delta_time())
+		# On a surface the grid decides how far away it is.
+		var limits := Vector2(ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_NEIGHBOUR_DISTANCE) if _screen_grab.on_grid \
+			else _distance_limits()
+		var pose := _screen_grab.pose(held_hand, _held_round(), limits.x, limits.y)
+		if main.grabbed_node.room_held and main.environment_manager:
+			_turn_room(pose.origin)
+			return
+		main.grabbed_node.global_position = pose.origin
+		main.grabbed_node.rotation = pose.basis.get_euler()
+		main.grabbed_node.note_own_turn(_screen_grab.arranged)
+		if _screen_grab.free:
+			if not secondary and not main.grab_group_start_transforms.is_empty():
+				var with_it: Transform3D = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
+				for other in main.grab_group_start_transforms:
+					other.global_transform = with_it * main.grab_group_start_transforms[other]
+				var back: Vector3 = main.placement_grid.group_correction(main.grab_group_start_transforms.keys() + [main.grabbed_node])
+				if back != Vector3.ZERO:
+					for held in main.grab_group_start_transforms.keys() + [main.grabbed_node]: held.global_position += back
+				# With all of them along, the whole arrangement is turned, not this
+				# screen within it. Any left behind go by where it was.
+				if main.grab_group_start_transforms.size() == main.screens.size() - 1:
+					main.grabbed_node.own_turn = _grab_start_own_turn
+			main.comp.update_cylinder_params()
+			if not _is_still_holding():
+				if not secondary: main.placement_grid.primary_released()
+				_end_grab()
+				# The trigger pressed meanwhile isn't a click now.
+				if _is_now_clicking(): _pointer_rearm_required = true
+			return
+	else:
+		var reachable := ReachLimit.clamp_position(target, cam_pos, ReachLimit.limit_for(main.grabbed_node))
+		if not reachable.is_equal_approx(target):
+			# Held at the limit: move the start so pulling back answers at once.
+			main.grab_start_node_pos = reachable - moved
+		main.grabbed_node.global_position = reachable
+		main.grabbed_node.rotation.y = atan2(cam_pos.x - main.grabbed_node.global_position.x, cam_pos.z - main.grabbed_node.global_position.z)
 
 	if main.grabbed_node is VRScreen:
 		main.comp.update_cylinder_params()
 
-	# On a cylinder or sphere grid the surface sets a secondary's angle; only the
-	# primary (and other panels) tilt with the hand. The Original layout tilts all.
-	var on_surface_grid: bool = main.placement_grid != null and ScreenPlacementGrid.single_surface(main.placement_grid.shape())
-	var secondary: bool = main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen
-	if main.is_xr_active and main.grab_start_hand_basis != Basis() and not (secondary and on_surface_grid):
+	# The menu and keyboard tilt with the hand; ScreenGrab turns screens to the viewer.
+	if main.is_xr_active and main.grab_start_hand_basis != Basis() and not pointed:
 		var hand_fwd = -active_raycast.global_transform.basis.z
 		var hand_pitch = atan2(-hand_fwd.y, Vector2(hand_fwd.x, hand_fwd.z).length())
 		var start_fwd = -main.grab_start_hand_basis.z
@@ -1396,20 +1665,25 @@ func handle_grab():
 
 
 	if main.grabbed_node == main.primary_screen and not main.grab_group_start_transforms.is_empty():
-		var group_delta = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
+		var moved_to: Transform3D = Transform3D(_screen_grab.arranged, main.grabbed_node.global_position) if pointed else main.grabbed_node.global_transform
+		var loose: Transform3D = moved_to * _grab_start_arranged.affine_inverse()
+		var hanging: Transform3D = main.grabbed_node.global_transform * main.grab_start_primary_transform.affine_inverse()
 		for other in main.grab_group_start_transforms:
-			other.global_transform = group_delta * main.grab_group_start_transforms[other]
+			var hangs: bool = other in _attached if main.settings.snaps_around() else ScreenPlacementController.hangs_on_primary(main, other)
+			other.global_transform = (hanging if hangs else loose) * main.grab_group_start_transforms[other]
+			if pointed and (not hangs or main.settings.snaps_around()): ReachLimit.pull_in(other, _held_round(), ReachLimit.MAX_SCREEN_DISTANCE)
 
 	if main.grabbed_node is VRScreen:
 		main.placement_grid.drag(main.grabbed_node, main.get_process_delta_time())
+		if pointed and secondary and on_surface_grid:
+			_screen_grab.settle(main.grabbed_node.global_transform, held_hand)
 	# Original layout: secondaries snap live, every frame, to the nearest free
 	# grid slot (the primary always moves freely and carries the rest along).
-	if secondary and not on_surface_grid and main.settings.grid_mode_enabled and main.grabbed_node.grid_mode:
+	if secondary and not on_surface_grid and main.settings.lays_out_grid() and main.grabbed_node.grid_mode:
 		_apply_live_grid_snap(main.grabbed_node)
 
 	if main.grabbed_node is VRScreen:
 		main.comp.update_cylinder_params()
-		main._debug_log_cyl("grab")
 
 	var still_clicking = _is_now_clicking()
 	if not still_clicking:
@@ -1418,22 +1692,32 @@ func handle_grab():
 			main.placement_grid.primary_released()
 		if main.grabbed_node is VRScreen and main.grabbed_node != main.primary_screen:
 			main.grabbed_node.grid_mode = main.settings.grid_mode_enabled
-			if main.settings.grid_mode_enabled and main.grab_snap_candidate.x >= 0:
+			if main.settings.snaps_around(): main.placement_grid.adhere(main.grabbed_node)
+			elif main.settings.grid_mode_enabled and main.grab_snap_candidate.x >= 0:
 				main.grabbed_node.grid_pos = main.grab_snap_candidate
 			main.grab_snap_candidate = Vector2i(-1, -1)
-		if main.grabbed_bar:
-			_set_grab_bar_color(main.grabbed_bar, _bar_base_color(main.grabbed_node), 0.01)
-			main.grabbed_bar = null
-		if main.grabbed_node == main.ui_panel_3d:
-			main.set_comp_grab_bar_color(main.ui_viewport, Color(1, 1, 1, 0.08))
-		if main.grabbed_node == main.virtual_keyboard:
-			main.set_comp_grab_bar_color(main.virtual_keyboard.viewport, Color(1, 1, 1, 0.08))
-		main.grabbed_node = null
-		main.grab_start_hand_basis = Basis()
-		main.grab_start_node_basis = Basis()
-		main.grab_start_node_euler = Vector3.ZERO
-		main.grab_group_start_transforms.clear()
-		main.state_manager.save_state()
+		_end_grab()
+
+## Lets go of whatever is grabbed.
+func _end_grab() -> void:
+	if main.grabbed_node == main.primary_screen and _screen_dragged() and _screen_grab != null and _screen_grab.started and main.workspace_stability:
+		# Moved on by hand, the distance once set for it isn't where it belongs any more.
+		var away: float = main.placement_grid.distance(main.primary_screen)
+		if main.workspace_stability.chosen_distance > 0.0 and absf(away - main.workspace_stability.chosen_distance) > 0.05:
+			main.workspace_stability.chosen_distance = away
+	if main.grabbed_bar:
+		_set_grab_bar_color(main.grabbed_bar, _bar_base_color(main.grabbed_node), 0.01)
+		main.grabbed_bar = null
+	if main.grabbed_node == main.ui_panel_3d:
+		main.set_comp_grab_bar_color(main.ui_viewport, Color(1, 1, 1, 0.08))
+	if main.grabbed_node == main.virtual_keyboard:
+		main.set_comp_grab_bar_color(main.virtual_keyboard.viewport, Color(1, 1, 1, 0.08))
+	main.grabbed_node = null
+	main.grab_start_hand_basis = Basis()
+	main.grab_start_node_basis = Basis()
+	main.grab_start_node_euler = Vector3.ZERO
+	main.grab_group_start_transforms.clear()
+	main.state_manager.save_state()
 
 # Dragging a screen a 3D room holds turns the whole room left or right around
 # the viewer, so it can be faced another way; nothing moves nearer or higher.
@@ -1480,6 +1764,7 @@ func _apply_live_grid_snap(s: VRScreen):
 	if cand.x < 0:
 		return
 	main.grab_snap_candidate = cand
+	s.own_turn = Quaternion.IDENTITY
 	s.global_transform = main.grid_cell_transform(cand.x, cand.y, primary.grid_pos.x, primary.grid_pos.y)
 
 func handle_corner_resize():
@@ -1493,15 +1778,21 @@ func handle_corner_resize():
 
 	if not _corner_resize_started:
 		s.begin_corner_resize()
+		# Fixed for this hold: its middle moves as it is resized.
+		s.corner_limits = _number_limits()
 		_corner_resize_started = true
+		_stick = StickSteps.new()
+	var asked := _stick_number()
+	if asked > 0.0: s.set_corner_width(asked)
 	s.apply_corner_resize(ray_origin, ray_dir, main.grabbed_corner_idx, tile_aspect)
-	if main.settings.grid_mode_enabled:
+	if main.settings.lays_out_grid():
 		main.placement_grid.show_guide(main.placement_grid.to_grid(main.placement_grid.anchor().affine_inverse() * s.global_position), s)
 
 	main.comp.update_layer_size()
 
-	var still_clicking = _is_now_clicking()
-	if not still_clicking:
+	if not (_is_now_gripping() if _corner_by_grip else _is_now_clicking()):
+		# The trigger pressed meanwhile isn't a click now.
+		if _corner_by_grip and _is_now_clicking(): _pointer_rearm_required = true
 		var handle = s.corner_handles[main.grabbed_corner_idx]
 		_set_corner_color(handle, Color.WHITE, 0.05)
 		main.grabbed_corner_idx = -1
@@ -1661,6 +1952,12 @@ func _process_grip_scroll(ray: RayCast3D, trigger: bool, grip: bool) -> bool:
 
 func handle_scroll():
 	if _drag_scroll.consuming: return
+	if main.grabbed_node is VRScreen or main.grabbed_corner_idx >= 0:
+		_stick_was_for_screen = true
+		return
+	if _stick_was_for_screen:
+		if main.right_hand and main.right_hand.get_vector2("primary").length() > StickSteps.LET_GO: return
+		_stick_was_for_screen = false
 	var browser = main.screen_sources.focused_browser()
 	var ray := get_active_raycast()
 	if ray and ray.is_colliding():

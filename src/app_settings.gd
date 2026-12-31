@@ -120,6 +120,15 @@ var codec_preference: int = DEFAULT_CODEC_PREFERENCE
 var grid_mode_enabled: bool = DEFAULT_GRID_MODE_ENABLED
 var placement_grid_shape: int = 1
 var placement_grid_spacing: float = 0.1
+
+## Whether a grid laid out from the main screen decides where the others go.
+func lays_out_grid() -> bool:
+	return grid_mode_enabled and placement_grid_shape != ScreenPlacementGrid.Shape.AROUND
+
+## Whether screens are placed freely round the viewer and line up (ScreenSnap).
+func snaps_around() -> bool:
+	return grid_mode_enabled and placement_grid_shape == ScreenPlacementGrid.Shape.AROUND
+
 ## Cylinder/sphere grids: 0 curves like a Slightly Curved screen, 100 bends
 ## it tightest (ScreenPlacementController.curve_factor()).
 var placement_grid_curve: int = 0

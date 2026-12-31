@@ -300,7 +300,8 @@ func _screen_launch_options() -> Dictionary:
 		# The host captures the virtual displays alone, so no physical monitor is named.
 		screens["virtual_only"] = 1
 	elif not capture_outputs.is_empty():
-		screens["capture_outputs"] = capture_outputs
+		capture_outputs = StartScreen.launch_outputs(capture_outputs, virtual_count, main.settings.host.overlapping_monitors)
+		if not capture_outputs.is_empty(): screens["capture_outputs"] = capture_outputs
 	if virtual_count > 0:
 		screens["virtual_displays"] = virtual_count
 		var modes: String = main.screen_sources.virtual_modes_query(virtual_count)
@@ -604,6 +605,19 @@ func relaunch_for_reconnect():
 # _retry_with_fresh_app_id()); cleared when a launch succeeds.
 var _app_id_refreshed := false
 
+# Virtual monitors in the last launch that succeeded.
+var _streamed_virtual_count := 0
+
+## A virtual monitor added mid-stream that the host couldn't start: go back to
+## the count that worked, or every later connection would ask for it and fail.
+func _undo_failed_virtual_add() -> void:
+	if not main.session_lifecycle.is_restarting() or _launched_virtual_count <= _streamed_virtual_count: return
+	main._log("[STREAM] The host couldn't start %d virtual monitor(s); going back to %d" % [_launched_virtual_count, _streamed_virtual_count])
+	main.settings.host.virtual_display_count = _streamed_virtual_count
+	if _streamed_virtual_count == 0: main.settings.host.virtual_only = false
+	main.settings_controller._last_applied_virtual_count = _streamed_virtual_count
+	main.state_manager.save_host_state()
+
 func _on_v2_launch_response(response: Dictionary):
 	launch_pending = false
 	record_monitor_transition_stage("launch_response")
@@ -670,6 +684,7 @@ func _on_v2_launch_response(response: Dictionary):
 		# Undo start_stream()'s eager resolution change here; otherwise the
 		# welcome UI is 1920x1080 while its composition cursor still maps against
 		# the attempted stream resolution.
+		_undo_failed_virtual_add()
 		main.restore_after_failed_connect("Launch failed: " + str(msg))
 		# A missing session URL can mean capture/startup failed after TLS
 		# authentication succeeded. It is not evidence of an invalid pairing.
@@ -686,6 +701,7 @@ func _on_v2_launch_response(response: Dictionary):
 		return
 
 	_app_id_refreshed = false
+	_streamed_virtual_count = _launched_virtual_count
 	if main.settings_controller.has_method("note_virtual_count_launched"):
 		main.settings_controller.note_virtual_count_launched(_launched_virtual_count)
 	# Streaming works, but the host may drop mouse, keyboard or controller
@@ -826,6 +842,8 @@ func _on_v2_launch_response(response: Dictionary):
 			main.settings_controller.refresh_resolution_btn_label()
 			_start_outputs = ""
 			_remember_monitors(host_layout)
+			main.settings.host.overlapping_monitors = StartScreen.overlapping(host_layout,
+				bool(manifest.get("overlapping", false)), main.settings.host.overlapping_monitors)
 			main.state_manager.save_host_state()
 			main._log("[LAYOUT] Host manifest received: %d monitor(s), frame=%dx%d, desktop_bounds=%s" % [host_layout.monitors.size(), host_layout.frame_size.x, host_layout.frame_size.y, str(host_layout.desktop_bounds)])
 			for m in host_layout.enabled_monitors():

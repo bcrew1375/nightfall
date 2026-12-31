@@ -3,6 +3,17 @@ extends SceneTree
 class Lifecycle extends RefCounted:
 	var phase := SessionLifecycle.Phase.CONNECTING
 	func is_reconnecting() -> bool: return false
+	func is_restarting() -> bool: return phase == SessionLifecycle.Phase.RESTARTING
+
+class Settings extends RefCounted:
+	var host := HostSettings.new()
+
+class Controller extends RefCounted:
+	var _last_applied_virtual_count := 0
+
+class State extends RefCounted:
+	var saves := 0
+	func save_host_state() -> void: saves += 1
 
 class Welcome extends RefCounted:
 	var notice := ""
@@ -13,6 +24,9 @@ class Owner extends Node3D:
 	var welcome_screen := Welcome.new()
 	var _ui_status_label := Label.new()
 	var restored := ""
+	var settings := Settings.new()
+	var settings_controller := Controller.new()
+	var state_manager := State.new()
 	func _log(_message: String) -> void: pass
 	func restore_after_failed_connect(message: String) -> void: restored = message
 
@@ -34,6 +48,22 @@ func _init() -> void:
 		stream._on_v2_launch_response({"status": "error", "message": message})
 		assert(owner.restored == "Launch failed: " + message)
 		assert(not stream._meteor.is_empty())
+	# A saved virtual monitor survives a failed first connection.
+	owner.settings.host.virtual_display_count = 1
+	stream._launched_virtual_count = 1
+	stream._on_v2_launch_response({"status": "error", "message": missing})
+	assert(owner.settings.host.virtual_display_count == 1 and owner.state_manager.saves == 0)
+	# One added to a running stream is dropped when the host can't start it.
+	owner.session_lifecycle.phase = SessionLifecycle.Phase.RESTARTING
+	owner.settings_controller._last_applied_virtual_count = 1
+	stream._on_v2_launch_response({"status": "error", "message": missing})
+	assert(owner.settings.host.virtual_display_count == 0 and owner.state_manager.saves == 1)
+	assert(owner.settings_controller._last_applied_virtual_count == 0)
+	# A restart with the monitors that already worked keeps them.
+	owner.settings.host.virtual_display_count = 1
+	stream._streamed_virtual_count = 1
+	stream._on_v2_launch_response({"status": "error", "message": missing})
+	assert(owner.settings.host.virtual_display_count == 1 and owner.state_manager.saves == 1)
 	owner._ui_status_label.free()
 	owner.free()
 	print("All stream_launch_failure tests passed")

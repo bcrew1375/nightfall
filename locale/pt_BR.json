@@ -12,8 +12,6 @@
 	"Grid Spacing": "Espaçamento da grade",
 	"Text Smoothing": "Suavizar texto",
 	"Steady small text on a 2D desktop that is shown smaller than it is.": "Estabiliza textos pequenos em uma área de trabalho 2D reduzida.",
-	"Screen Distance": "Distância da tela",
-	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Mais perto ou longe, mesmo tamanho aparente. Cerca de 8 m estabiliza o texto.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Espaçamento da grade. Arrastar devagar se ajusta a ela.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

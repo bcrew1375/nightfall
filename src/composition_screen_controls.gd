@@ -46,7 +46,7 @@ func setup(scene_root: Node, xr_origin: Node3D, shortcuts: ScreenShortcutBar,
 ## controls are revealed: the headset composites at most 16 layers a frame.
 func update(screens: Array, active: bool, grab_bars_enabled: bool,
 		corners_enabled: bool, revealed_screen: VRScreen, pointed_screen: VRScreen = null, browser_screen: VRScreen = null,
-		primary: VRScreen = null, guide_keys: Dictionary = {}) -> void:
+		primary: VRScreen = null, guide_keys: Dictionary = {}, side_bars: SideGrabBars = null) -> void:
 	for screen in screens:
 		var provider = _scene_root.screen_sources.browser_for_screen(screen) if _scene_root else null
 		# stop() owns the three-frame retirement window. Never submit its
@@ -63,12 +63,14 @@ func update(screens: Array, active: bool, grab_bars_enabled: bool,
 			_show_button_guide(screen)
 			continue
 		var pointed: bool = (screen == revealed_screen or screen == pointed_screen) and not screen.controls_locked()
+		var beside: SideGrabBars = side_bars if side_bars != null and side_bars.side != 0 and side_bars.screen == screen else null
 		_update_corners(
 			screen,
-			active and ((pointed and (corners_enabled or grab_bars_enabled)) or screen == browser_screen),
+			active and ((pointed and (corners_enabled or grab_bars_enabled)) or screen == browser_screen or beside != null),
 			screen == revealed_screen and corners_enabled and pointed and not screen.move_locked(),
 			grab_bars_enabled and pointed,
-			screen == browser_screen)
+			screen == browser_screen,
+			beside)
 
 func set_grab_bar_color(screen: VRScreen, color: Color) -> void:
 	if not screen or not screen.comp_grab_bar_viewport:
@@ -99,7 +101,7 @@ static func grab_strip_rect(mesh_size: Vector2, grab_y: float, surface_size: Vec
 		margin + mesh_size.y * 0.5 - grab_y - strip_size.y * 0.5) * scale_px,
 		strip_size * scale_px)
 
-func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab_visible := false, browser_visible := false) -> void:
+func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab_visible := false, browser_visible := false, side_bars: SideGrabBars = null) -> void:
 	var layer := screen.comp_corner_layer
 	if not layer or not screen.comp_corner_viewport:
 		return
@@ -131,7 +133,7 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 		var rect := grab_strip_rect(screen.mesh_size, screen.grab_bar_arc_y(), surface_size, margin)
 		strip.position = rect.position
 		strip.scale = rect.size / Vector2(ScreenShortcutBar.COMP_VIEWPORT_SIZE)
-		strip.visible = grab_visible
+		strip.visible = grab_visible and not _is_hidden(screen, 0.0, screen.grab_bar_arc_y())
 	var pixel_size := maxi(1, roundi(CORNER_ATLAS_WIDTH * corner_size / surface_size.x))
 	var vertical_inset := roundi((margin - corner_size) * CORNER_ATLAS_WIDTH / surface_size.x)
 	for i in range(screen.comp_corner_rects.size()):
@@ -142,12 +144,21 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 		rect.position = Vector2(
 			0 if i % 2 == 0 else CORNER_ATLAS_WIDTH - pixel_size,
 			vertical_inset if i < 2 else viewport_height - pixel_size - vertical_inset)
-		rect.visible = artwork_visible
+		rect.visible = artwork_visible and not _is_hidden(screen,
+			screen.mesh_size.x * (-0.5 if i % 2 == 0 else 0.5), screen.mesh_size.y * (0.5 if i < 2 else -0.5))
 	if menu:
 		menu.update(screen, surface_size, margin, browser_visible)
+	if side_bars: side_bars.draw(viewport, surface_size, margin)
 	if _scene_root and _scene_root.get("placement_grid") != null:
 		_scene_root.placement_grid.update_composition_guide(screen, surface_size)
 	_set_layer_active(layer, active)
+
+## Whether a control `x` across from the screen's middle and `y` up is covered by a screen
+## in front. All controls are drawn over all screens, and the one in hand always shows.
+func _is_hidden(screen: VRScreen, x: float, y: float) -> bool:
+	if _scene_root == null or not screen.is_inside_tree() or _scene_root.get("xr_camera") == null: return false
+	if _scene_root.get("grabbed_node") == screen or _scene_root.get("grabbed_corner_screen") == screen: return false
+	return ScreenOrder.control_hidden(_scene_root, screen, screen.to_global(SideGrabBars.surface_point(screen, x, y)))
 
 ## Lays the controls layer over the screen, following its curve.
 func _fit_layer(screen: VRScreen, surface_size: Vector2) -> void:

@@ -691,6 +691,7 @@ func update_monitor_tab():
 	# Only the cylinder and sphere surfaces curve.
 	if _grid_curve_btn: _grid_curve_btn.disabled = not main.settings.grid_mode_enabled \
 		or not ScreenPlacementGrid.single_surface(main.settings.placement_grid_shape)
+	if _grid_spacing_btn: _grid_spacing_btn.disabled = main.settings.snaps_around()
 	update_option_btn(_lock_btn, "On" if main.settings.secondary_screens_locked else "Off")
 	_refresh_preset_row()
 	var selected = main._staged_preset_id != &""
@@ -1624,7 +1625,7 @@ func build_ui():
 	_layout_btn = make_option_btn("Grid Shape", "Cylinder")
 	_layout_btn.name = "ScreenGridShape"
 	_layout_btn.pressed.connect(func(): open_placement_grid_popup(false))
-	_set_button_tooltip(_layout_btn, "Original keeps the classic layout. Cylinder and Sphere lay screens edge to edge on one surface around you.")
+	_set_button_tooltip(_layout_btn, "Original keeps the classic layout. Cylinder and Sphere lay screens edge to edge on one surface around you. Around You places each screen by itself, and it lines up with the others as you drag it.")
 	mon_row1.add_child(_layout_btn)
 	_grid_curve_btn = make_option_btn("Grid Curve", "0%")
 	_grid_curve_btn.name = "ScreenGridCurve"
@@ -1640,6 +1641,15 @@ func build_ui():
 	_set_button_tooltip(main._ui_bezel_btn, "Show or hide the frame around the screen.")
 	main._ui_bezel_btn.pressed.connect(main.screen_manager.toggle_bezel)
 	mon_actions_row1.add_child(main._ui_bezel_btn)
+	var bring_btn := make_action_btn("Bring Into View")
+	bring_btn.name = "BringIntoView"
+	_set_button_tooltip(bring_btn, "Move the screens that are behind you to a free place where you can see them. The others stay where they are.")
+	bring_btn.pressed.connect(func(): main.settings_controller.bring_screens_into_view())
+	bring_btn.custom_minimum_size = Vector2(250, 132)
+	bring_btn.add_theme_font_size_override("font_size", 26)
+	bring_btn.add_theme_stylebox_override("normal", main._btn_style)
+	bring_btn.add_theme_stylebox_override("hover", main._btn_hover)
+	mon_actions_row1.add_child(bring_btn)
 	main._ui_apply_preset_btn = make_action_btn("Apply")
 	_set_button_tooltip(main._ui_apply_preset_btn, "Apply the selected monitor layout.")
 	mon_actions_row1.add_child(main._ui_apply_preset_btn)
@@ -2001,7 +2011,6 @@ func _build_menu_tab(
 			if field == &"_ui_button_guide_btn": value = "On" if main.settings.button_guide_enabled else "Off"
 			if field == &"_ui_controller_models_btn": value = "On" if main.settings.controller_models_enabled else "Off"
 			if field == &"_ui_text_smoothing_btn": value = "On" if main.settings.text_smoothing else "Off"
-			if field == &"_ui_screen_distance_btn": value = screen_distance_label()
 			if field == &"_ui_grip_scroll_btn": value = "On" if main.settings.grip_scroll_enabled else "Off"
 			if field == &"_ui_extended_bitrate_btn": value = "On" if main.settings.extended_bitrate_limits else "Off"
 			var button := make_option_btn(option["label"], value)
@@ -2711,38 +2720,6 @@ func open_grid_curve_slider() -> void:
 		update_monitor_tab()
 	_settings_popup.open_slider("Grid Curve", start, 0, 100, 1, "%", apply, commit,
 		func(): apply.call(start), "Default", func(): commit.call(0))
-	refresh_ui_buttons()
-
-## Read from the screen itself, as dragging it changes this too.
-func update_screen_distance_btn() -> void:
-	if main._ui_screen_distance_btn:
-		update_option_btn(main._ui_screen_distance_btn, screen_distance_label())
-
-func screen_distance_label() -> String:
-	return "%.1f m" % main.workspace_stability.screen_distance() if main.workspace_stability else "2.2 m"
-
-func open_screen_distance_slider() -> void:
-	clear_tooltip()
-	var start: float = main.workspace_stability.screen_distance()
-	var chosen: float = main.workspace_stability.chosen_distance
-	var touched := [false] # Done without moving the slider mustn't round 2.7 m to 3.
-	var apply := func(value):
-		touched[0] = true
-		main.workspace_stability.set_screen_distance(float(value))
-		update_screen_distance_btn()
-	var commit := func(value):
-		if not touched[0]: return
-		apply.call(value)
-		main.state_manager.save_state()
-	var cancel := func():
-		if not touched[0]: return
-		apply.call(start)
-		main.workspace_stability.chosen_distance = chosen
-	_settings_popup.open_slider("Screen Distance", clampf(roundf(start), ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE),
-		ReachLimit.MIN_SCREEN_DISTANCE, ReachLimit.MAX_SCREEN_DISTANCE, 1, " m", apply, commit,
-		cancel, "Default", func():
-			touched[0] = true
-			commit.call(WorkspaceStability.RESET_DISTANCE))
 	refresh_ui_buttons()
 
 func open_placement_grid_popup(spacing: bool) -> void:

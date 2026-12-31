@@ -3,7 +3,19 @@ extends RefCounted
 
 # Shares the corner-controls viewport/layer. Rectangles use screen-width units,
 # with y=0 at the video's top edge and positive y pointing down.
-const TOP_MARGIN_RATIO := 0.135
+const TOP_MARGIN_RATIO := 0.135 + RAISE
+## How far everything here is lifted, to leave room for a second grab bar between
+## it and the picture. The other rectangles in this file are without it.
+const RAISE := 0.0185
+## How far the middle of the bar is above the picture, in screen widths.
+const BAR_ABOVE := 0.01525
+const BAR_RECT := Rect2(-ScreenShortcutBar.BAR_WIDTH_RATIO * 0.5, -BAR_ABOVE - ScreenShortcutBar.BAR_HEIGHT_RATIO * 0.5,
+	ScreenShortcutBar.BAR_WIDTH_RATIO, ScreenShortcutBar.BAR_HEIGHT_RATIO)
+## Just above the picture nothing takes hold of the screen: a pointer a little
+## over a window's title bar would drag it.
+const BAR_CLEARANCE := 0.006
+const BAR_REACH := 0.0445
+const BAR_ACTION := &"top_bar"
 const MAX_VISIBLE := 4
 const CLOSE_RECT := Rect2(-0.48, -0.116, 0.038, 0.038)
 const TAB_LEFT := -0.425
@@ -29,6 +41,9 @@ var _viewport: SubViewport
 var _screen: VRScreen
 var _background: Panel
 var _dropdown_background: Panel
+var _bar: Panel
+var _bar_area: Area3D
+var _bar_geometry: Array = []
 var _virtual_kind := "tab"
 var _virtual_size := Vector2i(2560,1440)
 var _virtual_field := 0
@@ -56,9 +71,72 @@ func _make_background() -> Panel:
 	_viewport.add_child(panel)
 	return panel
 
+## A second grab bar, for when the one below the screen is covered. Its hit area
+## has the same role as that one's, so the trigger and grip do the same on both.
+func _make_bar() -> void:
+	_bar = Panel.new()
+	_bar.name = "TopGrabBar"
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.add_theme_stylebox_override("panel", StyleBoxFlat.new())
+	_bar.hide()
+	_viewport.add_child(_bar)
+	_bar_area = Area3D.new()
+	_bar_area.name = "TopGrabBarArea"
+	_bar_area.collision_layer = 0
+	_bar_area.collision_mask = 0
+	_bar_area.monitoring = false
+	_bar_area.set_meta(&"nf_role", &"grab_bar")
+	_bar_area.set_meta(&"nf_action", BAR_ACTION)
+	var collision := CollisionShape3D.new()
+	collision.shape = ConcavePolygonShape3D.new()
+	collision.shape.backface_collision = true
+	_bar_area.add_child(collision)
+	_screen.add_child(_bar_area)
+	_bar_geometry = []
+
+## Where the bar takes hold: up to the address row, or as tall as the lower bar's
+## under the tabs of a screen without one.
+func bar_hit_rect() -> Rect2:
+	var top := -BAR_REACH if browser.active else -BAR_REACH - BAR_CLEARANCE
+	return Rect2(BAR_RECT.position.x, top, BAR_RECT.size.x, -BAR_CLEARANCE - top)
+
+func bar_position() -> Vector3:
+	return _screen.to_global(Vector3(0, _screen.mesh_size.y * 0.5 - BAR_RECT.get_center().y * _screen.mesh_size.x, 0))
+
+func _hide_bar() -> void:
+	if is_instance_valid(_bar): _bar.hide()
+	if is_instance_valid(_bar_area): _bar_area.collision_layer = 0
+
+## The look of the bar below the screen. `width_px` is the screen's width as drawn.
+static func paint_bar(bar: Panel, primary: bool, held: bool, pointed_at: bool, width_px: float) -> void:
+	var style: StyleBoxFlat = bar.get_theme_stylebox("panel")
+	style.bg_color = Color(ScreenShortcutBar.PRIMARY_BAR_COLOR if primary else Color.WHITE,
+		0.4 if held else (0.15 if pointed_at else 0.05))
+	style.set_corner_radius_all(roundi(6.0 * ScreenShortcutBar.STRIP_WIDTH_RATIO * width_px / ScreenShortcutBar.COMP_VIEWPORT_SIZE.x))
+
+func _update_bar(surface_size: Vector2, margin: float, scale_px: float) -> void:
+	# An open menu reaches down over it.
+	if not _revealed or popup != "" or _screen.controls_locked() or not main.comp.in_use \
+			or main.screen_sources.get("dragged_tab_source") != null:
+		_hide_bar()
+		return
+	var width := _screen.mesh_size.x
+	_bar.position = Vector2((BAR_RECT.position.x * width + surface_size.x * 0.5) * scale_px,
+		(BAR_RECT.position.y * width + margin) * scale_px)
+	_bar.size = BAR_RECT.size * width * scale_px
+	var held: bool = main.get("grabbed_node") == _screen
+	paint_bar(_bar, _screen == main.primary_screen, held, hovered == BAR_ACTION, width * scale_px)
+	_bar.show()
+	var radius := maxf(_screen._comp_cyl_radius, 0.001)
+	var geometry := [bar_hit_rect(), _screen.mesh_size, radius]
+	if _bar_geometry != geometry:
+		_bar_geometry = geometry
+		_bar_area.get_child(0).shape.set_faces(hit_faces(geometry[0], _screen.mesh_size, radius))
+	_bar_area.collision_layer = 2
+
 func _position_background(panel: Panel, rect: Rect2, surface_size: Vector2, margin: float, scale_px: float) -> void:
 	panel.position = Vector2((rect.position.x * _screen.mesh_size.x + surface_size.x * 0.5) * scale_px,
-		(rect.position.y * _screen.mesh_size.x + margin) * scale_px)
+		((rect.position.y - RAISE) * _screen.mesh_size.x + margin) * scale_px)
 	panel.size = rect.size * _screen.mesh_size.x * scale_px
 
 func _init(owner: Node3D, target: VRScreen = null, provider: RefCounted = null):
@@ -114,6 +192,10 @@ func attach(screen: VRScreen, viewport: SubViewport) -> void:
 		_reuse.clear()
 		if is_instance_valid(_background): _background.queue_free()
 		if is_instance_valid(_dropdown_background): _dropdown_background.queue_free()
+		if is_instance_valid(_bar): _bar.queue_free()
+		if is_instance_valid(_bar_area):
+			_bar_area.collision_layer = 0
+			_bar_area.queue_free()
 		_background = null
 		_dropdown_background = null
 		popup = ""
@@ -124,6 +206,7 @@ func attach(screen: VRScreen, viewport: SubViewport) -> void:
 	if not is_instance_valid(_background):
 		_background = _make_background()
 		_dropdown_background = _make_background()
+		_make_bar()
 	_signature = ""
 
 func begin_pointer_frame() -> void: hovered = &""
@@ -336,6 +419,7 @@ func _resolution_choices() -> Array:
 	return browser.RESOLUTIONS if browser.active else main.resolutions
 
 func _add(action: StringName, title: String, rect: Rect2, selected := false, enabled := true) -> void:
+	rect.position.y -= RAISE
 	if _reuse.has(action):
 		var existing: Dictionary = _reuse[action]
 		_reuse.erase(action)
@@ -562,8 +646,8 @@ func _rebuild() -> void:
 	# The backdrop covers the open dropdown's rows.
 	if popup != "":
 		for item in _items:
-			if item.rect.position.y > -0.02: hover_bottom = maxf(hover_bottom, item.rect.end.y + 0.012)
-	_add(&"hover", "", Rect2(-0.5, -0.132, 1.0, hover_bottom + 0.132))
+			if item.rect.position.y > -0.02 - RAISE: hover_bottom = maxf(hover_bottom, item.rect.end.y + 0.012)
+	_add(&"hover", "", Rect2(-0.5, -0.132, 1.0, hover_bottom + RAISE + 0.132))
 	for item in _reuse.values(): _discard(item)
 	_reuse.clear()
 
@@ -571,6 +655,7 @@ func hide_controls() -> void:
 	if not _revealed and popup == "": return
 	_revealed = false
 	popup = ""
+	_hide_bar()
 	if _background: _background.hide()
 	if _dropdown_background: _dropdown_background.hide()
 	for item in _items:
@@ -589,6 +674,7 @@ func update(screen: VRScreen, surface_size: Vector2, margin: float, revealed: bo
 		_revealed = false
 		popup = ""
 		hovered = &""
+		_hide_bar()
 		_background.visible = false
 		_dropdown_background.visible = false
 		for item in _items:
@@ -622,8 +708,9 @@ func update(screen: VRScreen, surface_size: Vector2, margin: float, revealed: bo
 	_dropdown_background.visible = revealed and popup != ""
 	if popup != "":
 		var hover_bottom: float = _items[-1].rect.end.y
-		var dropdown_rect := Rect2(0.18, -0.02, 0.31, 0.19) if popup == "settings" else Rect2(0.02, -0.02, 0.47, maxf(0.15, hover_bottom + 0.02))
+		var dropdown_rect := Rect2(0.18, -0.02, 0.31, 0.19) if popup == "settings" else Rect2(0.02, -0.02, 0.47, maxf(0.15, hover_bottom + RAISE + 0.02))
 		_position_background(_dropdown_background, dropdown_rect, surface_size, margin, scale_px)
+	_update_bar(surface_size, margin, scale_px)
 	for item in _items:
 		var rect: Rect2 = item.rect
 		var command := String(item.action)

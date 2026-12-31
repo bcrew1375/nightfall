@@ -60,6 +60,7 @@ class FakeMain extends Node3D:
 	var layout := ScreenLayout.new()
 	var screens: Array = []
 	var screen_sources: RefCounted
+	var settings := AppSettings.new()
 	func _log(_message: String) -> void: pass
 
 func _init():

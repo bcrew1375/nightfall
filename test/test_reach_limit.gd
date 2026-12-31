@@ -14,7 +14,8 @@ func _init():
 	assert((clamped - viewer).normalized().is_equal_approx((far - viewer).normalized()))
 	# The rays (main.tscn) reach the corners of a screen that far away, even one
 	# that fills the view.
-	var furthest := ReachLimit.MAX_SCREEN_DISTANCE
+	assert(ReachLimit.MAX_SCREEN_DISTANCE == 10.0)
+	var furthest := ReachLimit.MAX_NEIGHBOUR_DISTANCE
 	assert(Vector3(furthest, furthest * 0.6, furthest).length() < ReachLimit.RAY_LENGTH)
 	assert(FileAccess.get_file_as_string("res://main.tscn").count("target_position = Vector3(0, 0, -%d)" % int(ReachLimit.RAY_LENGTH)) == 2)
 	# Panels keep their size, so they stay closer than screens may go.
@@ -24,27 +25,40 @@ func _init():
 	var screen := VRScreen.new()
 	assert(ReachLimit.limit_for(screen) == ReachLimit.MAX_SCREEN_DISTANCE)
 	screen.free()
+	# How large a screen can be for its distance, and how far away for its size.
+	var wide := 16.0 / 9.0
+	assert(ReachLimit.width_limits(wide, 4.0).is_equal_approx(Vector2(1.0, 16.0)))
+	assert(ReachLimit.width_limits(wide, 10.0).is_equal_approx(Vector2(2.5, 40.0)))
+	assert(ReachLimit.width_limits(wide, 1.0).is_equal_approx(Vector2(VRScreen.min_width(wide), 4.0)))
+	# An ultrawide isn't a thin strip, nor a portrait one a tower.
+	assert(is_equal_approx(ReachLimit.width_limits(32.0 / 9.0, 4.0).x, 2.0))
+	assert(is_equal_approx(ReachLimit.width_limits(9.0 / 16.0, 4.0).y, 9.0))
+	assert(ReachLimit.distance_limits(Vector2(1.6, 0.9)).is_equal_approx(Vector2(1.0, 6.4)))
+	assert(ReachLimit.distance_limits(Vector2(8.2, 8.2 / wide)).is_equal_approx(Vector2(2.05, 10.0)))
+	for size in [Vector2(0.7, 0.4), Vector2(60, 34), Vector2(0.6, 6.0)]:
+		var limits := ReachLimit.distance_limits(size)
+		assert(limits.x >= 1.0 and limits.x <= limits.y and limits.y <= 10.0)
+	# The two agree: at the furthest it can be, it is the smallest it can be there.
+	for aspect in [9.0 / 16.0, 1.0, wide, 32.0 / 9.0]:
+		var least := ReachLimit.width_limits(aspect, 6.0).x
+		assert(is_equal_approx(ReachLimit.distance_limits(Vector2(least, least / aspect)).y, 6.0))
+		var most := ReachLimit.width_limits(aspect, 6.0).y
+		assert(is_equal_approx(ReachLimit.distance_limits(Vector2(most, most / aspect)).x, 6.0))
 	# Near screens bend as before; a far one isn't bent tighter than its distance.
 	assert(ReachLimit.max_surface_radius(2.0) == 5.0 and ReachLimit.max_surface_radius(4.0) == 5.0)
-	assert(ReachLimit.max_surface_radius(8.0) >= 16.0)
-	# A nearer screen is drawn in front all the way out, between light and controls.
-	var order := ReachLimit.layer_order(0.5)
-	assert(order < 997)
-	for step in range(1, 40):
-		var next := ReachLimit.layer_order(0.5 + step * 0.5)
-		assert(next < order and next > 0)
-		order = next
+	# Nor is it wider than screens may be far away.
+	assert(ReachLimit.max_surface_radius(5.0) == 8.0 and ReachLimit.max_surface_radius(8.0) == 10.0 and ReachLimit.max_surface_radius(10.0) == 10.0)
+	assert(ReachLimit.uncapped_surface_radius(10.0) == 28.0 and ReachLimit.uncapped_surface_radius(2.0) == 5.0)
+	# Where a pointer meets the sphere round the centre: from inside once, from outside twice.
+	assert(is_equal_approx(ReachLimit.reach_to(Vector3(0, 0, -1), Vector3.FORWARD, 4.0, 0.1), 3.0))
+	assert(is_equal_approx(ReachLimit.reach_to(Vector3(0, 0, 6), Vector3.FORWARD, 4.0, 2.5), 2.0))
+	assert(is_equal_approx(ReachLimit.reach_to(Vector3(0, 0, 6), Vector3.FORWARD, 4.0, 9.0), 10.0))
+	assert(is_nan(ReachLimit.reach_to(Vector3(0, 5, 6), Vector3.FORWARD, 4.0, 2.5)))
 
-	# A layout saved without its Screen Distance: a huge screen is meant to be far.
+	# With no distance typed, a reset puts a huge screen further back.
 	assert(WorkspaceStability.reset_distance(0.0) == WorkspaceStability.RESET_DISTANCE)
 	assert(WorkspaceStability.reset_distance(3.3) == WorkspaceStability.RESET_DISTANCE)
 	assert(WorkspaceStability.reset_distance(10.45) > 6.0)
-
-	# Screen Distance: an absent monitor's placement scales about the viewer.
-	var placement := {"pos": [1.0, 1.6, -2.0], "rot": [0, 0, 0], "size": [2.0, 1.0], "placement_radius": 5.0, "surface_lat": 0.3}
-	WorkspaceStability.scale_placement(placement, viewer, 4.0)
-	assert(Vector3(placement.pos[0], placement.pos[1], placement.pos[2]).is_equal_approx(Vector3(4, 1.6, -8)))
-	assert(placement.size == [8.0, 4.0] and placement.placement_radius == 20.0 and placement.surface_lat == 0.3)
 
 	# Reset (#121): the primary lands 2.16 m in front of the viewer, facing them,
 	# and the other screens keep where they are to it.
@@ -63,6 +77,10 @@ func _init():
 	var levelled := WorkspaceStability.reset_delta(tilted, camera) * tilted
 	assert(levelled.origin.is_equal_approx(moved.origin))
 	assert(levelled.basis.orthonormalized().is_equal_approx(Basis(Vector3.UP, deg_to_rad(90.0))))
+
+	# Looking up and leaning the head changes nothing: still level at eye height.
+	var gazing := camera * Transform3D(Basis.from_euler(Vector3(deg_to_rad(35.0), 0, deg_to_rad(10.0))), Vector3.ZERO)
+	assert((WorkspaceStability.reset_delta(primary, gazing) * primary).is_equal_approx(moved))
 
 	# A layout saved facing the other way, with a real launch's numbers: it comes
 	# round to straight ahead, with its distance and height kept.

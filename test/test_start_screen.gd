@@ -5,6 +5,7 @@ const Page = preload("res://src/connection_settings_page.gd")
 func _init() -> void:
 	_test_plan()
 	_test_monitors_from_layout()
+	_test_overlapping()
 	_test_page_text()
 	_test_stream_size()
 	_test_persistence()
@@ -95,11 +96,31 @@ func _test_page_text() -> void:
 	assert(Page.last_stream_text({"virtual": false, "label": "HDMI-1", "width": 3440, "height": 1440}, KNOWN).contains("Monitor 2"))
 	assert(Page.last_stream_text({"virtual": true, "label": "", "width": 1920, "height": 1080}, KNOWN).contains("Virtual"))
 
+## Mirrored monitors: the host can't capture one of them alone by name.
+func _test_overlapping() -> void:
+	var size := Vector2i(2560, 1440)
+	var layout := ScreenLayout.new()
+	layout.monitors = [_monitor("m0", "DP-1", Vector2i.ZERO, size), _monitor("m1", "HDMI-A-1", Vector2i.ZERO, size),
+		_monitor("m2", "DP-2", Vector2i(2560, 0), size)]
+	layout.monitors[1].enabled = false
+	layout.monitors[2].enabled = false
+	var mirrored := StartScreen.overlapping(layout, true, [])
+	assert(mirrored == ["DP-1", "HDMI-A-1"], "Side by side isn't covered")
+	assert(StartScreen.overlapping(layout, false, mirrored).is_empty(), "A plain list for one monitor: no longer mirrored")
+	layout.monitors.append(_monitor("v1", "virtual-1", Vector2i(5120, 0), size, true))
+	assert(StartScreen.overlapping(layout, false, mirrored) == mirrored, "Several screens say nothing about it")
+	assert(StartScreen.launch_outputs("DP-1", 0, mirrored) == "")
+	assert(StartScreen.launch_outputs("DP-1", 1, mirrored) == "DP-1", "Packed with a virtual monitor: named")
+	assert(StartScreen.launch_outputs("DP-1,HDMI-A-1", 0, mirrored) == "DP-1,HDMI-A-1")
+	assert(StartScreen.launch_outputs("DP-2", 0, mirrored) == "DP-2")
+	assert(StartScreen.launch_outputs("DP-1", 0, []) == "DP-1")
+
 func _test_persistence() -> void:
 	var host := HostSettings.new()
 	host.start_screen = "physical:DP-1"
 	host.start_virtual_size = Vector2i(2560, 1440)
 	host.known_monitors = KNOWN.duplicate(true)
+	host.overlapping_monitors = ["DP-1"]
 	host.last_primary = {"virtual": true, "label": "", "width": 1920, "height": 1080}
 	var config := ConfigFile.new()
 	SettingsPersistence.write_host(config, "10.0.0.2", host)
@@ -109,3 +130,4 @@ func _test_persistence() -> void:
 	assert(back.get_value("10.0.0.2", "start_screen") == "physical:DP-1")
 	assert(back.get_value("10.0.0.2", "start_virtual_size") == [2560, 1440])
 	assert(back.get_value("10.0.0.2", "known_monitors").size() == 2)
+	assert(back.get_value("10.0.0.2", "overlapping_monitors") == ["DP-1"])

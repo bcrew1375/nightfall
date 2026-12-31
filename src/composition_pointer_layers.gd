@@ -15,6 +15,13 @@ const DRAG_DOT_PX := 96.0
 const DRAG_DOT_ANGLE := 0.022
 var _drag_root: Control = null
 var _drag_label: Label = null
+var _drag_panel_style: StyleBoxFlat = null
+var _drag_arrows: Control = null
+## Whether the thumbstick can take the number shown up, and down. Empty: it does nothing.
+var _drag_stick: Array = []
+const DRAG_ARROWS := Vector2(26, 48)
+const DRAG_ARROWS_GAP := 16.0
+const DRAG_MARGIN := 20.0
 ## The cursor target's size before a drag, restored when it ends.
 var _rest_size := Vector2i.ZERO
 
@@ -112,10 +119,6 @@ func show_embedded(screen: VRScreen, screens: Array, hit_point: Vector3,
 		_hide_embedded_pair(screen.comp_stream_cursor_left, screen.comp_stream_cursor_circle_left)
 		_hide_embedded_pair(screen.comp_stream_cursor_right, screen.comp_stream_cursor_circle_right)
 
-## Grows the cursor on a far screen, so it doesn't shrink to a dot.
-static func far_scale(distance: float) -> float:
-	return maxf(distance / 3.0, 1.0)
-
 func show_primary(hit_point: Vector3, surface_normal: Vector3,
 		camera_position: Vector3, screen_position: Vector3, on_screen: bool,
 		cursor_mode: int, world_offset: Vector3 = Vector3.ZERO) -> void:
@@ -134,7 +137,6 @@ func show_primary(hit_point: Vector3, surface_normal: Vector3,
 		var screen_distance := camera_position.distance_to(screen_position)
 		if screen_distance > 0.0001:
 			distance_scale = camera_position.distance_to(hit_point) / screen_distance
-		distance_scale *= far_scale(screen_distance)
 	if cursor_mode == 0:
 		_set_cursor_art(false)
 		_set_cursor_viewport_size(Vector2i(256, 256))
@@ -147,7 +149,7 @@ func show_primary(hit_point: Vector3, surface_normal: Vector3,
 		_place_primary(hit_point + world_offset + facing * 0.002, facing)
 		var right := cursor_layer.global_transform.basis.x
 		var up := cursor_layer.global_transform.basis.y
-		cursor_layer.global_position += (right * 0.02 - up * 0.032) * far_scale(camera_position.distance_to(screen_position))
+		cursor_layer.global_position += right * 0.02 - up * 0.032
 	else:
 		_set_cursor_art(false)
 		_set_cursor_viewport_size(Vector2i(256, 256))
@@ -163,7 +165,7 @@ func show_secondary(hit_point: Vector3, camera_position: Vector3) -> void:
 	secondary_cursor_layer.look_at(
 		secondary_cursor_layer.global_position + to_camera, Vector3.UP)
 	secondary_cursor_layer.rotate_object_local(Vector3.UP, PI)
-	secondary_cursor_layer.set_quad_size(Vector2(0.035, 0.035) * far_scale(camera_position.distance_to(hit_point)))
+	secondary_cursor_layer.set_quad_size(Vector2(0.035, 0.035))
 	secondary_cursor_layer.visible = true
 
 func _set_cursor_art(show_pointer: bool) -> void:
@@ -195,25 +197,61 @@ func _build_drag_art() -> void:
 	style.border_color = Color(1.0, 0.82, 0.1, 0.95)
 	style.set_border_width_all(4)
 	style.set_corner_radius_all(16)
-	style.content_margin_left = 20
-	style.content_margin_right = 20
+	style.content_margin_left = DRAG_MARGIN
+	style.content_margin_right = DRAG_MARGIN
+	_drag_panel_style = style
 	panel.add_theme_stylebox_override("panel", style)
 	_drag_root.add_child(panel)
 	_drag_label = Label.new()
 	_drag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drag_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_drag_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_drag_label.clip_text = true
+	# Never clip here: GLES flips the clip rectangle in a layer's viewport, which hid
+	# this text on the headset. The ellipsis alone keeps a long title inside.
+	_drag_label.clip_text = false
 	_drag_label.add_theme_font_size_override("font_size", 40)
 	_drag_label.add_theme_color_override("font_color", Color.WHITE)
 	panel.add_child(_drag_label)
+	_drag_arrows = Control.new()
+	_drag_arrows.name = "DragStickArrows"
+	_drag_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_arrows.size = DRAG_ARROWS
+	_drag_arrows.visible = false
+	_drag_arrows.draw.connect(_draw_drag_arrows)
+	_drag_root.add_child(_drag_arrows)
+
+## Up and down, one above the other; the one that can't go on is dim.
+func _draw_drag_arrows() -> void:
+	if _drag_stick.is_empty(): return
+	var w := DRAG_ARROWS.x
+	var h := DRAG_ARROWS.y
+	for i in 2:
+		var tip := 0.0 if i == 0 else h
+		var base := h * 0.4 if i == 0 else h * 0.6
+		_drag_arrows.draw_colored_polygon(PackedVector2Array([Vector2(w * 0.5, tip), Vector2(w, base), Vector2(0, base)]),
+			Color(1, 1, 1, 0.9 if _drag_stick[i] else 0.2))
+
+func _show_drag_arrows(title: String, stick: Array) -> void:
+	_drag_arrows.visible = not stick.is_empty()
+	if stick != _drag_stick:
+		_drag_stick = stick
+		_drag_arrows.queue_redraw()
+	# The arrows and the text are centred together.
+	var room := DRAG_ARROWS.x + DRAG_ARROWS_GAP if not stick.is_empty() else 0.0
+	_drag_panel_style.content_margin_left = DRAG_MARGIN + room
+	if stick.is_empty(): return
+	var width := _drag_label.get_theme_font("font").get_multiline_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_drag_label.get_theme_font_size("font_size")).x
+	var panel := (_drag_label.get_parent() as Control).get_rect()
+	_drag_arrows.position = Vector2(panel.get_center().x - (room + width) * 0.5, panel.get_center().y - DRAG_ARROWS.y * 0.5)
 
 ## The pointer while a tab is dragged: the dot at `point`, the tab's label
-## below it, facing the viewer. Shown even where the ray hits nothing.
+## below it. It faces the viewer, or is turned by `angle` (a Basis) unless that
+## shows its back. Shown even where the ray hits nothing.
 ## The cursor target is resized for the drag. Under GLES that rebuilds the
 ## layer's swapchain, so it happens only when a drag starts and ends
 ## (end_drag()), never per frame.
-func show_drag(point: Vector3, camera_position: Vector3, title: String) -> bool:
+func show_drag(point: Vector3, camera_position: Vector3, title: String, stick: Array = [], angle: Variant = null) -> bool:
 	if not cursor_layer or not _drag_root: return false
 	if _rest_size == Vector2i.ZERO:
 		_rest_size = cursor_viewport.size
@@ -222,12 +260,17 @@ func show_drag(point: Vector3, camera_position: Vector3, title: String) -> bool:
 	if _circle_rect: _circle_rect.visible = false
 	_drag_root.visible = true
 	_drag_label.text = title
+	_drag_label.add_theme_font_size_override("font_size", 34 if "\n" in title else 40)
+	_show_drag_arrows(title, stick)
 	var to_camera := camera_position - point
 	var distance := maxf(to_camera.length(), 0.3)
 	var metres_per_px := distance * DRAG_DOT_ANGLE / DRAG_DOT_PX
 	cursor_layer.set_quad_size(Vector2(DRAG_SIZE) * metres_per_px)
 	var facing := to_camera.normalized() if to_camera.length() > 0.001 else Vector3.BACK
-	_place_primary(point + facing * 0.002, facing)
+	if angle is Basis and angle.z.dot(facing) > 0.0:
+		cursor_layer.global_transform = Transform3D(angle, point + angle.z * 0.002)
+	else:
+		_place_primary(point + facing * 0.002, facing)
 	# The dot sits above the layer's centre; put the dot, not the centre, on the point.
 	var dot_above_centre := (DRAG_SIZE.y * 0.5 - DRAG_DOT_PX * 0.5) * metres_per_px
 	cursor_layer.global_position -= cursor_layer.global_transform.basis.y.normalized() * dot_above_centre

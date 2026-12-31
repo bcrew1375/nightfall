@@ -563,7 +563,6 @@ var _ui_multipath_btn: Button
 var _ui_host_cursor_btn: Button
 var _ui_sharpen_btn: Button
 var _ui_text_smoothing_btn: Button
-var _ui_screen_distance_btn: Button
 # Picture tab (2026-08-31) - see ui_controller.gd's build_ui() for layout.
 var _ui_brightness_btn: Button
 var _ui_contrast_btn: Button
@@ -975,7 +974,7 @@ func _get_steady_hit(raw: Vector3) -> Vector3:
 		_reset_steady_filter()
 		return raw
 	# The same tremor moves the hit further on a far screen.
-	var far := CompositionPointerLayers.far_scale(raw.distance_to(xr_camera.global_position))
+	var far := maxf(raw.distance_to(xr_camera.global_position) / 3.0, 1.0)
 	var frame := Engine.get_process_frames()
 	# Several interaction paths ask for the same ray hit in one frame. Advancing
 	# a time-based filter for every caller would make its response depend on UI
@@ -1060,7 +1059,7 @@ func _update_cursor_layer():
 		return
 	# Dragging a tab: the cursor carries the tab's label, also over empty space.
 	if xr_interaction and xr_interaction.tab_drag_title() != "":
-		if composition_pointers.show_drag(xr_interaction.tab_drag_point(), xr_camera.global_position, xr_interaction.tab_drag_title()):
+		if composition_pointers.show_drag(xr_interaction.tab_drag_point(), xr_camera.global_position, xr_interaction.tab_drag_title(), xr_interaction.tab_drag_stick(), xr_interaction.tab_drag_angle()):
 			composition_pointers.hide_all_embedded(screens)
 			if pointer_cursor: pointer_cursor.visible = false
 			if contact_dot: contact_dot.visible = false
@@ -1224,7 +1223,8 @@ func _update_grab_bar_layers():
 		screen_shortcuts.revealed_screen if screen_shortcuts else null,
 		screen_shortcuts.pointed_screen if screen_shortcuts else null,
 		screen_shortcuts.browser_screen if screen_shortcuts else null,
-		primary_screen, ControllerKeyGuide.current_keys(self) if comp.in_use else {})
+		primary_screen, ControllerKeyGuide.current_keys(self) if comp.in_use else {},
+		screen_shortcuts.side_bars if screen_shortcuts else null)
 
 func exit_app():
 	if browser_prototype:
@@ -1924,6 +1924,8 @@ func _cell_transform_from_screens(gx: int, gy: int, anchor_gx: int, anchor_gy: i
 # surface, and the caller's adhere() lays the screen on it.
 func grid_cell_transform(gx: int, gy: int, anchor_gx: int, anchor_gy: int) -> Transform3D:
 	if placement_grid == null: placement_grid = ScreenPlacementController.new(self)
+	if settings.snaps_around():
+		return placement_grid.slot_around((gx - anchor_gx) / float(MonitorGrid.SPAN), (anchor_gy - gy) / float(MonitorGrid.SPAN))
 	if not ScreenPlacementGrid.single_surface(placement_grid.shape()):
 		var n = absi((gx - anchor_gx) / MonitorGrid.SPAN)
 		return _cell_transform_from_screens(gx, gy, anchor_gx, anchor_gy, _grid_screen_transforms(n))
@@ -2039,6 +2041,9 @@ func add_screen(monitor_id: StringName, real_x_hint: float = INF, with_stereo: b
 			var rotated_near_offset = s.global_transform.basis * near_offset
 			s.global_position = anchor - rotated_near_offset
 			_face_camera(s, cam_pos, false)
+		if settings.snaps_around(): placement_grid.place_around(s, s.global_position)
+		# Beside a wide one far away that may be out of reach.
+		if state_manager and not settings.lays_out_grid(): state_manager.keep_in_reach(s)
 	screen_manager.create_corner_handles_for(s)
 	screen_shortcuts.setup_screen(s)
 	screen_manager.create_bezel_for(s)
@@ -3180,7 +3185,9 @@ func _notification(what):
 		state_manager.save_state()
 		video_presentation.shutdown()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
-		if workspace_stability: workspace_stability.log_primary("Paused")
+		if workspace_stability:
+			workspace_stability.log_primary("Paused")
+			workspace_stability.save_if_due(Time.get_ticks_msec() + WorkspaceStability.SAVE_DELAY_MSEC)
 		if clipboard_sharing: clipboard_sharing.cancel()
 		# Keep Meteor's owned game/transport alive during headset handoffs.
 		var preparing_xr := welcome_screen != null and welcome_screen.retains_xr_lease_during_timing_transition()
@@ -3353,8 +3360,6 @@ func _set_ui_visible(vis: bool):
 	_set_viewport_active(ui_viewport, vis)
 	if not vis and ui_controller:
 		ui_controller.clear_tooltip()
-	elif vis and ui_controller:
-		ui_controller.update_screen_distance_btn()
 	ui_panel_3d.visible = vis
 	var area = ui_panel_3d.get_node_or_null("Area3D")
 	if area:
@@ -3414,10 +3419,12 @@ func _reposition_screen_and_ui(use_cam_yaw: bool = true):
 	# The primary, not screen_mesh: the original node is retired when its
 	# monitor is switched off, and a new screen takes the primary's place.
 	var main_screen: VRScreen = primary_screen if primary_screen else screen_mesh
-	main_screen.global_position = cam_pos + cam_fwd * (workspace_stability.chosen_distance if workspace_stability else WorkspaceStability.RESET_DISTANCE)
+	main_screen.global_position = cam_pos + cam_fwd * (workspace_stability.reset_target() if workspace_stability else WorkspaceStability.RESET_DISTANCE)
 	main_screen.rotation = Vector3.ZERO
+	main_screen.own_turn = Quaternion.IDENTITY
 	if use_cam_yaw:
 		main_screen.rotation.y = atan2(-cam_fwd.x, -cam_fwd.z)
+	if workspace_stability: workspace_stability.set_centre(xr_camera.global_transform)
 	main_screen.apply_curvature()
 	# get_cylinder_radius() is camera-position-derived, so any screen curved before
 	# this point (e.g. _init_post_xr()'s early best-effort pass, which isn't gated on

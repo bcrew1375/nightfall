@@ -46,6 +46,13 @@ func unpin(reason: String) -> void:
 	if main.state_manager: main.state_manager.save_state()
 	if reason == "pin button": main.composition_toast.show("Screens stay here", main.xr_camera, 1.5)
 
+## The tracking origin moved and the workspace with it: carry on from here.
+func rebase() -> void:
+	if not pinned or not is_instance_valid(main.xr_camera): return
+	_yaw = head_yaw(main.xr_camera.global_transform)
+	_anchor = anchor(main.xr_camera.global_position, _yaw)
+	_turning = false
+
 func process(delta: float) -> void:
 	if not pinned: return
 	if not main.is_streaming:
@@ -106,5 +113,7 @@ func _move(moved: Transform3D) -> void:
 			if other != node and is_instance_valid(other) and other.is_ancestor_of(node):
 				inherited = true
 		if not inherited: node.global_transform = moved * node.global_transform
+	var stability = main.get("workspace_stability")
+	if stability != null and stability.centre is Transform3D: stability.centre = moved * stability.centre
 	if main.comp and main.comp.in_use: main.comp.update_cylinder_params()
 	main._sync_composition_panels()

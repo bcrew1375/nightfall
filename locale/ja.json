@@ -12,8 +12,6 @@
 	"Grid Spacing": "グリッド間隔",
 	"Text Smoothing": "テキストを滑らかに",
 	"Steady small text on a 2D desktop that is shown smaller than it is.": "小さく表示した2Dデスクトップの細かいテキストを安定させます。",
-	"Screen Distance": "画面の前後位置",
-	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "見た目の大きさはそのままで前後に移動します。約8 mで細かいテキストが安定します。",
 	"Grid point spacing. Slow drags and resizes snap to it.": "グリッド点の間隔。ゆっくり動かすと吸着します。",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

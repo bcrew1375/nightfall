@@ -12,8 +12,6 @@
 	"Grid Spacing": "Rutnätsavstånd",
 	"Text Smoothing": "Textutjämning",
 	"Steady small text on a 2D desktop that is shown smaller than it is.": "Gör liten text stabil på ett 2D-skrivbord som visas förminskat.",
-	"Screen Distance": "Skärmavstånd",
-	"Nearer or further, at the same apparent size. About 8 m steadies small text.": "Närmare eller längre bort, samma synliga storlek. Ca 8 m gör liten text lugn.",
 	"Grid point spacing. Slow drags and resizes snap to it.": "Avstånd mellan rutnätspunkter. Långsam dragning fäster vid dem.",
 	"Auto-detect black bars on the primary screen.": "Auto-detect black bars on the primary screen.",
 	"Screens": "Screens",

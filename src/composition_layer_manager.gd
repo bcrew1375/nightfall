@@ -1318,7 +1318,7 @@ func _update_cylinder_params_for(s: VRScreen):
 		radius = view_dist * 2.0
 	# On a grid surface, a Curved screen takes the surface's radius and a
 	# Slight Curve panel its own (VRScreen.get_cylinder_radius()); Flat stays flat.
-	if s.placement_radius > 0.0 and s.curvature > 0:
+	if s.curvature > 0 and (s.placement_radius > 0.0 or main.settings.snaps_around()):
 		radius = s.get_cylinder_radius()
 	var screen_forward = -s.global_transform.basis.z
 	var central_angle = s.mesh_size.x / radius
@@ -1345,7 +1345,7 @@ func _update_cylinder_params_for(s: VRScreen):
 	s._comp_cyl_radius = radius
 	s._comp_cyl_central_angle = central_angle
 	s._comp_cyl_center = s.global_position - screen_forward * radius
-	var sort_order = ReachLimit.layer_order(view_dist)
+	var sort_order = ScreenOrder.order_of(main, s)
 	for cyl in [s.comp_cylinder, s.comp_cylinder_left, s.comp_cylinder_right]:
 		if cyl:
 			cyl.set_sort_order(sort_order)

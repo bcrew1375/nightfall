@@ -23,6 +23,8 @@ the build/deployment entry point.
 - [Current work queue](plans/active/current-work.md): implemented baseline,
   remaining acceptance, deferred experiments and the next user reports.
 - [Active plan index](plans/active/README.md): scoped follow-ups and proposals.
+- [Review of this fork's changes](fork-changes-review.md): what differs from the
+  original project, which original behaviour changed, and why.
 - [Archived implementation records](archive/plans/README.md): completed,
   superseded and historical plans, preserving measurements and decisions.
 

@@ -2,6 +2,7 @@ extends SceneTree
 
 func _init():
 	_test_single_identity()
+	_test_mirrored_monitors()
 	_test_split_h()
 	_test_validate_catches_short_overflow()
 	_test_round_trip()
@@ -24,6 +25,20 @@ func _test_rescale_preserves_capture_metadata():
 	assert(scaled.monitors[0].hint.color.hdr_enabled)
 	scaled.monitors[0].hint.color.hdr_enabled = false
 	assert(layout.monitors[0].hint.color.hdr_enabled, "Rescaling must not alias host metadata")
+
+## A KDE host's plan with two mirrored monitors and one virtual monitor: every
+## monitor is listed, and the mirrored one can still be added.
+func _test_mirrored_monitors():
+	var monitor := func(id: String, name: String, enabled: bool, desktop: Array, frame: Array, hint := {}) -> Dictionary:
+		return {"id": id, "label": name, "enabled": enabled, "capturable": true, "is_primary": id == "m0", "desktop_rect": desktop, "frame_rect": frame, "hint": hint}
+	var layout := ScreenLayout.from_dict({"version": 1, "source": "host_manifest", "planned": true, "frame_size": [2560, 2880],
+		"desktop_bounds": [0, 0, 5120, 1440], "any_selection": true, "virtual_modes_supported": true, "monitors": [
+			monitor.call("m0", "DP-1", true, [0, 0, 2560, 1440], [0, 0, 2560, 1440]),
+			monitor.call("m1", "HDMI-A-1", false, [0, 0, 2560, 1440], [0, 0, 0, 0]),
+			monitor.call("v1", "Virtual-Nightfall-Virtual-1", true, [2560, 0, 2560, 1440], [0, 1440, 2560, 1440], {"virtual": true})]})
+	assert(layout.validate(layout.frame_size) == "")
+	assert(layout.monitors.size() == 3 and layout.enabled_monitors().size() == 2)
+	assert(layout.monitors[1].capturable and not layout.monitors[1].enabled)
 
 func _test_split_h():
 	var l = ScreenLayout.split_h(Vector2i(3840, 1080), 2)

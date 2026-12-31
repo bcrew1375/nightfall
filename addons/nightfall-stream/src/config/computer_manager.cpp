@@ -865,19 +865,43 @@ void NightfallComputerManager::_on_launch_request_completed(int code, PackedByte
 // development, not part of stock Polaris) serve this. Missing/failed/malformed
 // responses just proceed without a
 // manifest - the client falls back to its own single/replicated layout.
+// Meteor's Linux host answers 404 while another monitor overlaps the streamed
+// one (mirrored monitors). Its plan for the same launch options still lists
+// every monitor, so ask for that before giving up.
+static String _launch_plan_query(const Dictionary &options) {
+    String query = "&virtual_displays=" + String::num_int64(options.get("virtual_displays", 0));
+    String outputs = options.get("capture_outputs", "");
+    if (!outputs.is_empty()) query += "&outputs=" + outputs.uri_encode();
+    if ((int64_t)options.get("virtual_only", 0) == 1) query += "&virtual_only=1";
+    if (options.has("virtual_modes")) query += "&virtual_modes=" + String(options["virtual_modes"]).uri_encode();
+    return query;
+}
+
 void NightfallComputerManager::_fetch_display_manifest(Dictionary response, Callable callback, String ip, int port) {
     String url = "https://" + _bracket_host(ip) + ":" + String::num_int64(port) + "/polaris/v1/display/manifest?uniqueid=" + unique_id + "&uuid=" + _get_uuid();
     http_requester->request(url, "GET", PackedByteArray(), Dictionary(), _get_ssl_options(),
-            callable_mp(this, &NightfallComputerManager::_on_display_manifest_completed).bind(Variant(response), Variant(callback), Variant(ip), Variant(port)));
+            callable_mp(this, &NightfallComputerManager::_on_display_manifest_completed).bind(Variant(response), Variant(callback), Variant(url + _launch_plan_query(response))));
 }
 
-void NightfallComputerManager::_on_display_manifest_completed(int code, PackedByteArray body, Dictionary headers, String error, Dictionary response, Callable callback, String ip, int port) {
+void NightfallComputerManager::_on_display_manifest_completed(int code, PackedByteArray body, Dictionary headers, String error, Dictionary response, Callable callback, String retry_url) {
+    if (code == 404 && !retry_url.is_empty()) {
+        NF_LOG("NightfallLaunch", "no display manifest; asking for the launch's plan");
+        http_requester->request(retry_url, "GET", PackedByteArray(), Dictionary(), _get_ssl_options(),
+                callable_mp(this, &NightfallComputerManager::_on_display_manifest_completed).bind(Variant(response), Variant(callback), Variant(String())));
+        return;
+    }
     if (code == 200) {
         Ref<JSON> json;
         json.instantiate();
         if (json->parse(body.get_string_from_utf8()) == OK) {
             Variant data = json->get_data();
             if (data.get_type() == Variant::DICTIONARY) {
+                if (retry_url.is_empty()) {
+                    // Naming one overlapped monitor would fail too; see StreamManager.
+                    Dictionary manifest = data;
+                    manifest["overlapping"] = true;
+                    data = manifest;
+                }
                 response["manifest"] = data;
             }
         }
@@ -1004,16 +1028,24 @@ void NightfallComputerManager::fetch_display_manifest(int host_id, Callable call
     }
 
     String url = "https://" + _bracket_host(ip) + ":" + String::num_int64(port) + "/polaris/v1/display/manifest?uniqueid=" + unique_id + "&uuid=" + _get_uuid();
+    String retry_url;
     if (!query.is_empty()) {
         url += "&" + query;
+    } else {
+        retry_url = url + _launch_plan_query(Dictionary());
     }
     NF_LOG("NightfallPrelaunch", "dispatching GET %s", url.utf8().get_data());
     http_requester->request(url, "GET", PackedByteArray(), Dictionary(), _get_ssl_options(),
-            callable_mp(this, &NightfallComputerManager::_on_prelaunch_manifest_completed).bind(Variant(callback)));
+            callable_mp(this, &NightfallComputerManager::_on_prelaunch_manifest_completed).bind(Variant(callback), Variant(retry_url)));
 }
 
-void NightfallComputerManager::_on_prelaunch_manifest_completed(int code, PackedByteArray body, Dictionary headers, String error, Callable callback) {
+void NightfallComputerManager::_on_prelaunch_manifest_completed(int code, PackedByteArray body, Dictionary headers, String error, Callable callback, String retry_url) {
     NF_LOG("NightfallPrelaunch", "completed code=%d body_len=%d error=[%s]", code, body.size(), error.utf8().get_data());
+    if (code == 404 && !retry_url.is_empty()) {
+        http_requester->request(retry_url, "GET", PackedByteArray(), Dictionary(), _get_ssl_options(),
+                callable_mp(this, &NightfallComputerManager::_on_prelaunch_manifest_completed).bind(Variant(callback), Variant(String())));
+        return;
+    }
     if (code == 200) {
         Ref<JSON> json;
         json.instantiate();

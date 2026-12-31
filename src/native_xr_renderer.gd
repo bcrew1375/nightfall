@@ -323,12 +323,11 @@ func _layer_geometry(screen: VRScreen) -> Dictionary:
 	elif curved:
 		var screen_forward: Vector3 = -screen.global_transform.basis.z
 		transform.origin = screen.global_position - screen_forward * radius
-	var view_dist := maxf((screen.global_position - main.xr_camera.global_position).length(), 0.5)
 	return {
 		"transform": transform, "width": screen.mesh_size.x, "height": screen.mesh_size.y,
 		"curvature": curvature, "radius": radius, "central_angle": central_angle,
 		"upper": upper, "lower": lower,
-		"sort_order": ReachLimit.layer_order(view_dist),
+		"sort_order": ScreenOrder.order_of(main, screen),
 	}
 
 func _sync_geometry() -> void:

@@ -3,6 +3,9 @@ extends SceneTree
 class Owner extends Node3D:
 	var is_xr_active := false
 	var mouse_raycast: RayCast3D
+	var screens: Array[VRScreen] = []
+	var primary_screen: VRScreen
+	var xr_camera := Camera3D.new()
 
 func _init(): _run.call_deferred()
 
@@ -109,6 +112,10 @@ func _run():
 	var raised = preload("res://src/vr_screen.tscn").instantiate()
 	raised.position = Vector3(0,1.2,-0.2)
 	owner.add_child(raised)
+	owner.screens.assign([primary, raised])
+	owner.primary_screen = primary
+	owner.xr_camera.position = Vector3(0, 0, 2)
+	owner.add_child(owner.xr_camera)
 	var ray := RayCast3D.new()
 	ray.position = Vector3(0,raised.grab_bar.global_position.y,2)
 	ray.target_position = Vector3(0,0,-5)

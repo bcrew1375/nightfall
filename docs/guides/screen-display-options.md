@@ -50,8 +50,19 @@ paired API. See [host releases](meteor-host-releases.md).
 
 Remembered screen arrangements and tracking-origin correction solve different
 problems. Arrangement restores each screen's placement across reconnects. Origin
-correction compensates a valid runtime-reported origin transform after recenter
-or standby, moving the workspace rather than the user's tracking origin.
+correction compensates a valid runtime-reported origin transform after standby
+or a tracking correction, moving the workspace rather than the user's tracking
+origin. Horizon OS reports that transform the other way round from OpenXR
+(measured on a Quest 3, 2026-12-28), so the head's pose before and after decides
+its direction. Holding the Meta button puts the origin exactly at the head; the
+screens then come to where the user looks, up or down included, as far away as
+before. Looking well up, Horizon OS also tilts the whole space, so that up there
+is straight ahead. Holding left ☰ instead straightens the screens: they come round
+to face the user and lean sideways as far as the head does (under 3° counts as
+level), at the height and up/down angle they are. That also takes out a sideways
+twist given to a screen with the grip.
+It also puts the menu and keyboard back at their usual places. Both keep the
+screens' size and distance, measured from where the user last did either.
 Invalid/unavailable origin transforms are not guessed. Longer-term physical
 headset relocalisation still needs monitoring.
 

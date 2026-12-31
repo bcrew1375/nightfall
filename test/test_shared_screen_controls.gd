@@ -85,6 +85,13 @@ func _run():
 	assert(not screens[2].comp_corner_viewport.get_node("ShortcutStrip").visible, "Top-only visibility must not show the bottom bar")
 	assert(not screens[2].comp_corner_rects[0].visible)
 	assert(origin.get_child_count() == 4, "Independent top/bottom visibility must retain one layer per screen")
+	# A bar beside a screen shows on its own, in the same layer.
+	shortcuts.side_bars._show(screens[3], 1)
+	controls.update(screens, true, true, true, null, null, null, null, {}, shortcuts.side_bars)
+	for screen in screens: assert(screen.comp_corner_layer.visible == (screen == screens[3]))
+	assert(screens[3].comp_corner_viewport.get_node("SideGrabBar").visible)
+	assert(not screens[3].comp_corner_viewport.get_node("ShortcutStrip").visible and not screens[3].comp_corner_rects[0].visible)
+	shortcuts.side_bars.hide()
 	# The controller-mode button guide borrows the primary's controls layer.
 	var key := {"at": Vector2(128, 128), "flag": ControllerMapper.PAD_A, "held": false}
 	var guide := {&"left": [key], &"right": [key]}
