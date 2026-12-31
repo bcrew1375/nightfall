@@ -26,11 +26,27 @@ func _initialize() -> void:
 	assert(keys.poll("left", false, false, false, false).is_empty())
 	assert(keys.poll("left", false, true, false, false) == [&"keyboard"])
 	assert(keys.poll("left", false, false, false, false).is_empty())
-	assert(keys.poll("left", false, false, true, false) == [&"sbs"])
-	keys.poll("left", false, false, false, false)
-	assert(keys.poll("left", false, false, true, true).is_empty()) # Two-stick pad chord.
-	keys.poll("left", false, false, false, false)
+	# SBS waits for the release: until then it may still become the two-stick pad chord.
+	assert(keys.poll("left", false, false, true, false).is_empty())
+	assert(keys.poll("left", false, false, true, false).is_empty())
+	assert(keys.poll("left", false, false, false, false) == [&"sbs"])
+	assert(keys.poll("left", false, false, false, false).is_empty())
+	# The chord, as [this stick, the other] each frame: whichever is first down or first up.
+	for chord in [[[true, true]], [[true, false], [true, true]], [[false, true], [true, true]],
+			[[true, false], [true, true], [true, false]], [[true, false], [true, true], [false, true]],
+			[[false, true], [true, true], [true, false]], [[true, false], [false, true]]]:
+		for sticks in chord + [[false, false]]:
+			assert(keys.poll("left", false, false, sticks[0], sticks[1]).is_empty(), str(chord))
+	# Nor does a press count that controller mode or the other hand took over.
+	keys.poll("left", false, false, true, false)
+	assert(keys.poll("left", false, false, true, false, true).is_empty())
+	assert(keys.poll("left", false, false, false, false).is_empty())
+	keys.poll("left", false, false, true, false)
+	assert(keys.poll("right", false, false, false, false).is_empty())
+	assert(keys.poll("left", false, false, false, false).is_empty())
 	assert(keys.poll("left", false, false, true, false, false, true).is_empty()) # Trackpad exit.
+	assert(keys.poll("left", false, false, false, false).is_empty())
+	keys.poll("left", false, false, true, false)
 	assert(keys.poll("right", true, true, true, false).is_empty()) # Hand switch held buttons.
 	assert(keys.poll("right", true, true, true, false).is_empty())
 	assert(keys.poll("right", false, false, false, false).is_empty())

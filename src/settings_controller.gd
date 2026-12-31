@@ -24,6 +24,11 @@ var _auto_depth_fallback: bool = false
 var _stereo_sdr_shader: Shader = null
 var _stereo_picture_shader: Shader = null
 var _refresh_request_seq: int = 0
+# The desktop fps the headset has no rate for, and the rate it runs at instead.
+# Only counts while that fps is still the picked one; the pick stays saved.
+var _refused_fps := 0
+var _refused_fps_limit := 0
+var _refused_fps_told := 0
 var _steamvr_refresh_pref_checked := false
 
 var sbs_labels: Array = ["Off", "Stretch", "Crop"]
@@ -998,7 +1003,7 @@ func on_performance_sample(sample: Dictionary) -> void:
 		float(sample.get("app_fps", 0.0)),
 		float(sample.get("video_update_fps", 0.0)),
 		float(main.display_refresh_rate),
-		float(main.settings.host.stream_fps),
+		float(desktop_stream_fps()),
 		_base_hz_cap())
 	if new_hz > 0 and main.stream_backend:
 		main.stream_backend.set_depth_hz_cap(new_hz)
@@ -2161,7 +2166,32 @@ func apply_filter():
 				cm.set_shader_parameter("gamma", gamma_val)
 
 func effective_stream_fps() -> int:
-	return pcvr_timing.effective_fps(main.settings.host.stream_fps)
+	return pcvr_timing.effective_fps(desktop_stream_fps())
+
+## The desktop stream's fps: the picked one, or the headset's own rate when it
+## refused the picked one (frames above that would never be shown).
+func desktop_stream_fps() -> int:
+	var picked: int = main.settings.host.stream_fps
+	return _refused_fps_limit if _refused_fps_limit > 0 and picked == _refused_fps else picked
+
+## The fps to stream at instead of `picked`, or 0 to keep it. Only when none of
+## the reported rates reaches it: a desktop runtime can be late to report a rate
+## it did accept, and that must not lower the stream.
+static func refused_fps_limit(picked: int, reported: Array, actual_hz: float) -> int:
+	if actual_hz <= 0.0 or actual_hz + 0.6 >= picked: return 0
+	for rate in reported:
+		if rate + 0.6 >= picked: return 0
+	return roundi(actual_hz)
+
+## Says once per picked fps that the headset refused it. After a moment, so
+## connect messages don't hide it, and not over the controller mode guide.
+func notify_refused_fps() -> void:
+	if pcvr_timing.active or desktop_stream_fps() == main.settings.host.stream_fps or _refused_fps_told == _refused_fps: return
+	await main.get_tree().create_timer(1.0).timeout
+	if not main.is_streaming or desktop_stream_fps() == main.settings.host.stream_fps or _refused_fps_told == _refused_fps: return
+	if main.controller_mapper and main.controller_mapper._guide_waiting: return
+	_refused_fps_told = _refused_fps
+	main.composition_toast.show("%d Hz isn't available. Using %d Hz." % [_refused_fps, _refused_fps_limit], main.xr_camera, 5.0)
 
 func pcvr_timing_active() -> bool:
 	return pcvr_timing.active
@@ -2182,12 +2212,13 @@ func prepare_pcvr_timing(fps: int) -> bool:
 func begin_pcvr_timing(fps: int) -> bool:
 	var interface = XRServer.find_interface("OpenXR")
 	if not interface: return false
+	var desktop_fps := desktop_stream_fps()
 	if not pcvr_timing.begin(fps, interface.get_display_refresh_rate()): return false
 	_refresh_request_seq += 1 # Retire any older asynchronous display request.
 	_pcvr_previous_render_cap = Engine.max_fps
 	Engine.max_fps = int(ceil(pcvr_timing.display_hz))
 	main.display_refresh_rate = pcvr_timing.display_hz
-	_pcvr_wait_for_desktop = main.is_streaming and (main.settings.host.stream_fps != fps or absf(interface.get_display_refresh_rate() - pcvr_timing.display_hz) >= 0.6)
+	_pcvr_wait_for_desktop = main.is_streaming and (desktop_fps != fps or absf(interface.get_display_refresh_rate() - pcvr_timing.display_hz) >= 0.6)
 	refresh_pcvr_timing_ui()
 	main._log("[PCVR-TIMING] Override desktop video=%dfps display=%.0fHz; saved desktop=%dfps" % [fps, pcvr_timing.display_hz, main.settings.host.stream_fps])
 	if _pcvr_wait_for_desktop: _schedule_stream_restart(0.0)
@@ -2198,7 +2229,7 @@ func pcvr_desktop_timing_ready() -> bool:
 
 func end_pcvr_timing() -> void:
 	if not pcvr_timing.active: return
-	var restart: bool = main.is_streaming and effective_stream_fps() != main.settings.host.stream_fps
+	var restart: bool = main.is_streaming and effective_stream_fps() != desktop_stream_fps()
 	pcvr_timing.end()
 	_refresh_request_seq += 1
 	Engine.max_fps = _pcvr_previous_render_cap
@@ -2213,7 +2244,7 @@ func end_pcvr_timing() -> void:
 func refresh_pcvr_timing_ui() -> void:
 	if not main._ui_fps_btn: return
 	main._ui_fps_btn.disabled = pcvr_timing.active
-	main.ui_controller.update_option_btn(main._ui_fps_btn, "%d%s" % [effective_stream_fps(), " (PCVR)" if pcvr_timing.active else ""])
+	main.ui_controller.update_option_btn(main._ui_fps_btn, "%d%s" % [effective_stream_fps() if pcvr_timing.active else main.settings.host.stream_fps, " (PCVR)" if pcvr_timing.active else ""])
 	main._ui_fps_btn.set_meta(&"nightfall_tooltip", "Controlled by PCVR while active. Your desktop preference is restored on exit." if pcvr_timing.active else "Choose the stream frame rate and matching headset refresh rate.")
 
 func apply_display_refresh_rate() -> bool:
@@ -2224,7 +2255,8 @@ func apply_display_refresh_rate() -> bool:
 		return false
 	_refresh_request_seq += 1
 	var request_seq = _refresh_request_seq
-	var stream_fps := effective_stream_fps()
+	# The picked fps, not a limit from last time: the headset may take it now.
+	var stream_fps: int = pcvr_timing.effective_fps(main.settings.host.stream_fps)
 	var target_hz: float = float(stream_fps)
 	match stream_fps:
 		30: target_hz = 90.0
@@ -2286,6 +2318,13 @@ func apply_display_refresh_rate() -> bool:
 			main._log("[REFRESH] Runtime reported %.0fHz after requesting %.0fHz" % [applied_hz, best])
 		best = applied_hz
 	main.display_refresh_rate = best
+	if not pcvr_timing.active:
+		_refused_fps = stream_fps
+		_refused_fps_limit = refused_fps_limit(stream_fps, available, best)
+		if _refused_fps_limit > 0:
+			Engine.max_fps = _refused_fps_limit
+		else:
+			_refused_fps_told = 0
 	# 2026-08-29: capping render fps to the stream's own fps again (was
 	# uncapped since 8ffa8fe, 2026-05-05, "remove 60fps cap causing Quest ASW
 	# reprojection blur") - testing whether that ASW blur was a symptom of
@@ -2298,7 +2337,7 @@ func apply_display_refresh_rate() -> bool:
 	elif absf(best - target_hz) < 0.6:
 		main._log("[REFRESH] Set headset to %.0fHz for %dfps, capped render to %dfps" % [best, main.settings.host.stream_fps, main.settings.host.stream_fps])
 	else:
-		main._log("[REFRESH] %.0fHz unavailable; fell back to reported %.0fHz for %dfps stream, capped render to %dfps" % [target_hz, best, main.settings.host.stream_fps, main.settings.host.stream_fps])
+		main._log("[REFRESH] %.0fHz unavailable; fell back to reported %.0fHz for %dfps stream, capped render to %dfps" % [target_hz, best, effective_stream_fps(), Engine.max_fps])
 		if best + 0.6 < target_hz:
 			_check_steamvr_refresh_pref(target_hz)
 	return true

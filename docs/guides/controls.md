@@ -58,7 +58,8 @@ app shortcuts to that hand. PCVR games use their own bindings.
   thumbstick left or right turns the room smoothly around you; your screens
   stay put unless the room holds them. A push that's mostly up or down still
   scrolls. Off while controller mapping is on.
-- Right thumbstick click toggles SBS off/on using the last Stretch or Crop mode
+- Right thumbstick click toggles SBS off/on when you let go, unless you also pressed
+  the left one (for controller mapping). It uses the last Stretch or Crop mode
   chosen in the menu. It does not cycle between Stretch and Crop.
 - Point at grab bars or corner handles to move or resize screens. A screen follows
   the pointer; move your hand away or closer to push or pull it, from 1 m to 10 m.
@@ -96,6 +97,12 @@ The face-button layouts are:
 Alternate Mode can be **Tilt**, **Head** or **None**. Tilt the relevant
 controller outward, or bring it close to your head, to use that hand's
 alternate mapping. The activation help describes the selected mode.
+
+**Keep Connected When Off**, under **VR Controllers as Gamepad** in the Advanced
+Settings, chooses what the PC sees once mapping is off. On, the default, leaves the
+gamepad there with nothing pressed, so a game doesn't notice, until you first use another
+gamepad. Off unplugs it, which makes many games pause; it is back on your next input with
+mapping on.
 
 While playing, the buttons' current actions show on either side of the main
 screen and change as you tilt. **Button Guide** in the Advanced Settings'

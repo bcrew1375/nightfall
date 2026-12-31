@@ -2630,6 +2630,10 @@ func update_btn_toggle_btn():
 	if main._ui_btn_toggle_btn and main.controller_mapper:
 		update_option_btn(main._ui_btn_toggle_btn, main.controller_mapper.btn_toggle_labels[main.controller_mapper.btn_toggle])
 
+func update_keep_pad_btn():
+	if main._ui_keep_pad_btn and main.controller_mapper:
+		update_option_btn(main._ui_keep_pad_btn, "On" if main.controller_mapper.keep_pad_when_off else "Off")
+
 func update_primary_btn():
 	if main._ui_primary_btn and main.controller_mapper:
 		var mapper = main.controller_mapper

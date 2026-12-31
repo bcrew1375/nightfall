@@ -922,7 +922,8 @@ func _auto_bitrate(w: int, h: int) -> int:
 			resolution_mbps = lerpf(lower["mbps_30"], upper["mbps_30"], clampf(weight, 0.0, 1.0))
 			break
 	# Keep desktop bandwidth independent of the temporary PCVR FPS override.
-	var fps_factor: float = AUTO_BITRATE_FPS_FACTORS.get(main.settings.host.stream_fps, 2.0)
+	var fps: int = main.settings_controller.desktop_stream_fps()
+	var fps_factor: float = AUTO_BITRATE_FPS_FACTORS.get(fps, fps / 30.0)
 	# Match Moonlight's whole-Mbps rounding so the result remains readable and
 	# stable across tiny custom-resolution changes.
 	var kbps := int(round(resolution_mbps * fps_factor)) * 1000

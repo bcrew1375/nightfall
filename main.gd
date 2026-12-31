@@ -552,6 +552,7 @@ var _ui_bitrate_btn: Button
 var _ui_ctrl_type_btn: Button
 var _ui_btn_toggle_btn: Button
 var _ui_primary_btn: Button
+var _ui_keep_pad_btn: Button
 var _ui_quick_start_btn: Button
 var _ui_audio_boost_btn: Button
 var _ui_audio_output_btn: Button
@@ -1308,6 +1309,7 @@ func _on_stream_started():
 	settings_controller.apply_audio_boost()
 	stream_manager.watch_audio_output()
 	stream_manager.notify_outdated_meteor()
+	settings_controller.notify_refused_fps()
 	if not comp.in_use:
 		stream_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	welcome_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED

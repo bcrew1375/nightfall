@@ -21,6 +21,7 @@ void NightfallXrRenderer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_crt_mode", "mode"), &NightfallXrRenderer::set_crt_mode);
 	ClassDB::bind_method(D_METHOD("set_shown_size", "panel_pixels"), &NightfallXrRenderer::set_shown_size);
 	ClassDB::bind_method(D_METHOD("set_shrink_window", "window"), &NightfallXrRenderer::set_shrink_window);
+	ClassDB::bind_method(D_METHOD("set_wide_averaging", "enabled"), &NightfallXrRenderer::set_wide_averaging);
 	ClassDB::bind_method(D_METHOD("consume_reference_space_changes"), &NightfallXrRenderer::consume_reference_space_changes);
 	ClassDB::bind_method(D_METHOD("set_presentation_suspended", "suspended"), &NightfallXrRenderer::set_presentation_suspended);
 	ClassDB::bind_method(D_METHOD("register_provider"), &NightfallXrRenderer::register_provider);
@@ -382,6 +383,7 @@ void NightfallXrRenderer::set_screen_options(PackedFloat32Array, Color) {}
 void NightfallXrRenderer::set_crt_mode(int) {}
 void NightfallXrRenderer::set_shown_size(const Vector2 &) {}
 void NightfallXrRenderer::set_shrink_window(float) {}
+void NightfallXrRenderer::set_wide_averaging(bool) {}
 void NightfallXrRenderer::set_secondary_screens(Array) {}
 int NightfallXrRenderer::get_secondary_screen_count() const { return 0; }
 #endif
