@@ -1,6 +1,6 @@
 # Review of everything changed in this fork
 
-2026-12-30. Compares this fork with the original project (`tB0nE/nightfall`) as
+2026-12-31. Compares this fork with the original project (`tB0nE/nightfall`) as
 of the last commit the fork took from it, `7ea40e6` (2026-12-26). The question:
 is every change a clear bug fix or an addition, and where original behaviour did
 change, did the fork's owner approve it, and why?
@@ -21,21 +21,23 @@ behaviour was found.
 ### Still open
 
 1. **`main` still unplugs the Quest gamepad** when controller mode is turned off
-   (20). The correction is on the local branch `keep-quest-gamepad-connected`,
-   which hasn't been tried in a game or pushed.
+   (20). The correction, and a setting to choose, are on the branch
+   `keep-quest-gamepad-connected`, not merged yet. Both were confirmed in the
+   headset on 12-30.
 2. **`main` is behind what was approved.** It still has the Screen Distance
    slider, which reaches 20 m; its replacement and the 10 m limit are on
    `screen-placement`.
 
 ## What was compared
 
-| Branch | State on 2026-12-30 | Content |
+| Branch | State on 2026-12-31 | Content |
 |---|---|---|
 | `main` | Pushed | Keyboard, mouse and trackpad; gamepads; picture sharpness; Text Smoothing |
-| `screen-placement` | 21 commits, the first 15 pushed (pull request 6); more changes not committed | Everything about placing screens |
+| `screen-placement` | Pushed (pull request 6) | Everything about placing screens |
 | `text-smoothing-all-screens` | Pushed (pull request 5) | Text Smoothing on every screen |
 | `refused-refresh-rate` | Pushed (pull request 7) | Stream at the rate the headset really runs at |
-| `keep-quest-gamepad-connected` | Local only | Correction for 20 |
+| `keep-quest-gamepad-connected` | Pushed | Correction for 20, and the setting Keep Connected When Off |
+| `sbs-on-thumbstick-release` | Pushed | SBS no longer changes along with controller mode |
 | `gamepad-disconnects` | Pushed | Repeats a fix already in `main`; nothing new |
 
 `kbm-input-fixes`, `gamepad-fixes` and `visual-fidelity-improvements` are fully
@@ -184,7 +186,7 @@ justification: the problem, why it was worth changing, and what is given up.
 
 | # | Original | Now | Approval |
 |---|---|---|---|
-| 20 | Turning controller mode off released the Quest gamepad's buttons but left it plugged in on the PC | In `main` it is unplugged, which frees slot 1 for a physical gamepad | 12-28 13:17 "Yes". The downside, a "controller disconnected" message in games, wasn't mentioned then. Reported 12-29 14:36: "Make those corrections" |
+| 20 | Turning controller mode off released the Quest gamepad's buttons but left it plugged in on the PC | In `main` it is unplugged, which frees slot 1 for a physical gamepad | 12-28 13:17 "Yes". The downside, a "controller disconnected" message in games, wasn't mentioned then. Reported 12-29 14:36: "Make those corrections". The setting: "Yes, a setting is the best compromise", then its name; confirmed after testing |
 
 **Justification**
 
@@ -193,8 +195,13 @@ justification: the problem, why it was worth changing, and what is given up.
     physical one didn't work in them. That reason holds, but the change goes too
     far: a game sees a controller disconnect even with no other gamepad around.
     **So `main` isn't justified as it is.** The correction leaves the gamepad
-    plugged in, as the original did, until another one is used and needs its
-    place.
+    plugged in, as the original did, until another one is first used,
+    which then takes its place. One already in use as the second stays second.
+    The original gives no reason for leaving it plugged in, in its code or its
+    commit messages, so it can't be said whether that was meant. Unplugging has a
+    use too: many action games pause when a controller disconnects. So **Keep Connected When Off** in the
+    Advanced Settings leaves the choice to the user. It is on by default, as in
+    the original. *Given up:* nothing, with the default.
 
 ## Bug fixes
 
@@ -206,6 +213,10 @@ Original faults:
 - **Gamepads:** Android's "changed" notices looked like a disconnect to games. An
   error about 120 times a second cut controller handling short. Two gamepads of
   one model could get each other's layout.
+- **SBS shortcut:** pressing both thumbsticks to turn controller mode on or off
+  also changed SBS if the right one went down first. The original meant to rule
+  that out, but only did so with the left one down first. SBS now changes when the
+  thumbstick is let go, a moment later than before (owner, 12-31).
 - **Picture:** filtering blended in a little of the neighbouring monitor or the
   other eye, and packed monitors weren't shown pixel for pixel.
 - **Drop outline:** it could show another shape than the screen got, and missed
@@ -229,6 +240,8 @@ screens jumping in size while being resized.
 Nothing of the original's was taken away for these.
 
 - **Input:** a physical mouse or trackpad controls the PC while in VR.
+- **Keep Connected When Off:** whether the PC keeps the Quest gamepad while
+  controller mode is off (20).
 - **Before connecting:** a Resolution row on the Select Monitor page, and the
   size on its button, for PCs that don't report their monitors.
 - **Moving screens:** grab bars above and beside a screen; distance and width
@@ -261,16 +274,16 @@ Together, and a larger pointer on far screens. Screen Distance is still in `main
 
 ## How this was checked
 
-- All code differences from `7ea40e6` were read, on every branch and in the
-  uncommitted files. So were the original's comments, guides, design notes and
+- All code differences from `7ea40e6` were read, on every branch. So were the original's comments, guides, design notes and
   commit messages where they give a reason.
 - Every original test check that was removed or rewritten belongs to one of the
   changes above: the 5 m limit (4), hand tilt (2), exact picture edges, and the
   number of settings.
 - Each approval was read together with the full proposal it answered.
-- The code is the same as in the last build, where all 119 script tests passed.
-  The three smaller branches merge into the committed part of `screen-placement`
-  without conflicts.
+- The code is the same as in the last build, where all 120 script tests passed.
+  The branches merge with each other without conflicts, except that
+  `keep-quest-gamepad-connected` and `screen-placement` both change the number of
+  settings that one test expects.
 
 What this can't show:
 
