@@ -17,7 +17,8 @@ app shortcuts to that hand. PCVR games use their own bindings.
   thumbstick left or right turns the room smoothly around you; your screens
   stay put unless the room holds them. A push that's mostly up or down still
   scrolls. Off while controller mapping is on.
-- Right thumbstick click toggles SBS off/on using the last Stretch or Crop mode
+- Right thumbstick click toggles SBS off/on when you let go, unless you also pressed
+  the left one (for controller mapping). It uses the last Stretch or Crop mode
   chosen in the menu. It does not cycle between Stretch and Crop.
 - Point at grab bars or corner handles to move or resize screens. Browser
   controls appear above browser content when you point at that area.
