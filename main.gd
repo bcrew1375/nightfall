@@ -1309,6 +1309,7 @@ func _on_stream_started():
 	settings_controller.apply_audio_boost()
 	stream_manager.watch_audio_output()
 	stream_manager.notify_outdated_meteor()
+	settings_controller.notify_refused_fps()
 	if not comp.in_use:
 		stream_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	welcome_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
