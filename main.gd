@@ -552,6 +552,7 @@ var _ui_bitrate_btn: Button
 var _ui_ctrl_type_btn: Button
 var _ui_btn_toggle_btn: Button
 var _ui_primary_btn: Button
+var _ui_keep_pad_btn: Button
 var _ui_quick_start_btn: Button
 var _ui_audio_boost_btn: Button
 var _ui_audio_output_btn: Button

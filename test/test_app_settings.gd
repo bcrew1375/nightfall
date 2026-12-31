@@ -294,6 +294,8 @@ func _test_controller_settings_persistence() -> void:
 	source.ctrl_type = ControllerMapper.CtrlType.PAD_ABXY
 	source.btn_toggle = ControllerMapper.BtnToggle.NONE
 	source.primary_hand = ControllerMapper.PrimaryHand.AUTO
+	assert(source.keep_pad_when_off)
+	source.keep_pad_when_off = false
 	var config := ConfigFile.new()
 	source.write_settings(config)
 	var loaded := ControllerMapper.new(owner)
@@ -302,10 +304,12 @@ func _test_controller_settings_persistence() -> void:
 	assert(loaded.ctrl_type == ControllerMapper.CtrlType.PAD_ABXY)
 	assert(loaded.btn_toggle == ControllerMapper.BtnToggle.NONE)
 	assert(loaded.primary_hand == ControllerMapper.PrimaryHand.AUTO)
+	assert(not loaded.keep_pad_when_off)
 
 	var legacy := ConfigFile.new()
 	legacy.set_value("controller", "mode", 1)
 	loaded.read_settings(legacy)
+	assert(loaded.keep_pad_when_off, "As the original does")
 	assert(loaded.active)
 	assert(loaded.ctrl_type == ControllerMapper.CtrlType.PAD_ABXY)
 	# A stream that starts with the saved mode on says how to get the pointer back (#125).
