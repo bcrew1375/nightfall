@@ -1,0 +1,485 @@
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 8f717bc..14aab58 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -1216,6 +1216,15 @@ dualsense_haptics_gain = 1.5
+             `VAProfileH264High   : VAEntrypointEncSlice`
+             <br>
+             <br>
++            **Linux, keeping an NVIDIA GPU free (e.g. for a virtual machine):**
++            <br>
++            NVIDIA's libraries hold the GPU's device files open even while idle. When `adapter_name` is
++            another GPU's render node, Vibepollo doesn't open them for GPU statistics or PyroWave, and an
++            `encoder` other than NVENC never falls back to NVENC. GPU statistics are then unavailable.
++            Set `encoder` too: automatic selection still tries NVENC first. `/dev/dri/by-path/` names
++            stay the same when render nodes are renumbered. Restart the host after changing the GPU.
++            <br>
++            <br>
+             **Windows:**
+             <br>
+             Select the adapter in the web interface so Vibepollo can save both
+diff --git a/src/platform/linux/gpu_selection.h b/src/platform/linux/gpu_selection.h
+new file mode 100644
+index 0000000..a0dc415
+--- /dev/null
++++ b/src/platform/linux/gpu_selection.h
+@@ -0,0 +1,96 @@
++/**
++ * @file src/platform/linux/gpu_selection.h
++ * @brief Keep the NVIDIA driver closed when `adapter_name` selects another GPU.
++ *
++ * NVIDIA's libraries hold the device files of its GPUs open while they are
++ * initialized, even idle. That stops another process from taking such a GPU,
++ * for example a virtual machine with PCI passthrough. Everything here is
++ * answered from sysfs, without opening a device.
++ */
++#pragma once
++
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <initializer_list>
++#include <string>
++
++namespace platf::gpu_selection {
++  enum class kind_e {
++    automatic,  ///< No adapter_name, or not one that names a DRM device. Nothing is restricted.
++    missing,  ///< A device path that doesn't exist now, e.g. a GPU given to a virtual machine.
++    nvidia,
++    other,
++  };
++
++  struct selection_t {
++    kind_e kind = kind_e::automatic;
++    std::string pci_address;  ///< dddd:bb:dd.f, for nvidia and other.
++
++    /// Whether the user chose a GPU that needs none of NVIDIA's libraries.
++    /// A missing GPU is not replaced by an NVIDIA one either.
++    bool avoids_nvidia() const {
++      return kind == kind_e::other || kind == kind_e::missing;
++    }
++  };
++
++  /**
++   * @brief Resolve adapter_name: a node in /dev/dri, or a link to one such as /dev/dri/by-path/.
++   */
++  inline selection_t resolve(const std::string &adapter_name, const std::filesystem::path &drm_class = "/sys/class/drm") {
++    namespace fs = std::filesystem;
++    if (!adapter_name.starts_with('/')) {
++      return {};
++    }
++    std::error_code ec;
++    const auto node = fs::canonical(adapter_name, ec);
++    if (ec) {
++      return {ec == std::errc::no_such_file_or_directory ? kind_e::missing : kind_e::automatic, {}};
++    }
++    const auto device = fs::canonical(drm_class / node.filename() / "device", ec);
++    if (ec) {
++      return {};
++    }
++    std::string vendor;
++    if (!(std::ifstream(device / "vendor") >> vendor)) {
++      return {};  // Not a PCI device.
++    }
++    return {vendor == "0x10de" ? kind_e::nvidia : kind_e::other, device.filename().string()};
++  }
++
++  /**
++   * @brief Hides NVIDIA's driver from the Vulkan loader while in scope.
++   *
++   * The loader reads its environment whenever it creates an instance or lists
++   * extensions, and opens every driver it finds. The variable is put back so
++   * that started applications can still use every GPU. A user's own driver
++   * choice is left alone.
++   */
++  class vulkan_without_nvidia_t {
++  public:
++    explicit vulkan_without_nvidia_t(bool enable) {
++      if (!enable) {
++        return;
++      }
++      for (const char *name : {variable, "VK_LOADER_DRIVERS_SELECT", "VK_DRIVER_FILES", "VK_ICD_FILENAMES"}) {
++        if (std::getenv(name)) {
++          return;
++        }
++      }
++      active = setenv(variable, "*nvidia*", 1) == 0;
++    }
++
++    ~vulkan_without_nvidia_t() {
++      if (active) {
++        unsetenv(variable);
++      }
++    }
++
++    vulkan_without_nvidia_t(const vulkan_without_nvidia_t &) = delete;
++    vulkan_without_nvidia_t &operator=(const vulkan_without_nvidia_t &) = delete;
++
++  private:
++    static constexpr const char *variable = "VK_LOADER_DRIVERS_DISABLE";
++    bool active = false;
++  };
++}  // namespace platf::gpu_selection
+diff --git a/src/platform/linux/host_stats.cpp b/src/platform/linux/host_stats.cpp
+index abd1ea4..e97623c 100644
+--- a/src/platform/linux/host_stats.cpp
++++ b/src/platform/linux/host_stats.cpp
+@@ -32,6 +32,8 @@
+ #include <unistd.h>
+ 
+ // local includes
++#include "gpu_selection.h"
++#include "src/config.h"
+ #include "src/logging.h"
+ #include "src/platform/common.h"
+ 
+@@ -241,6 +243,7 @@ namespace {
+   using nvmlShutdown_t = nvmlReturn_t (*)();
+   using nvmlDeviceGetCount_v2_t = nvmlReturn_t (*)(unsigned int *);
+   using nvmlDeviceGetHandleByIndex_v2_t = nvmlReturn_t (*)(unsigned int, void **);
++  using nvmlDeviceGetHandleByPciBusId_v2_t = nvmlReturn_t (*)(const char *, void **);
+   using nvmlDeviceGetUtilizationRates_t = nvmlReturn_t (*)(void *, nvml_utilization_t *);
+   using nvmlDeviceGetEncoderUtilization_t = nvmlReturn_t (*)(void *, unsigned int *, unsigned int *);
+   using nvmlDeviceGetTemperature_t = nvmlReturn_t (*)(void *, int, unsigned int *);
+@@ -255,7 +258,8 @@ namespace {
+       reset();
+     }
+ 
+-    bool try_open() {
++    /// @param pci_address The GPU to report; empty for NVML's first.
++    bool try_open(const std::string &pci_address) {
+       reset();
+ 
+       static constexpr std::array<const char *, 7> trusted_candidates {
+@@ -284,6 +288,7 @@ namespace {
+       LOAD(nvmlShutdown);
+       LOAD(nvmlDeviceGetCount_v2);
+       LOAD(nvmlDeviceGetHandleByIndex_v2);
++      LOAD(nvmlDeviceGetHandleByPciBusId_v2);
+       LOAD(nvmlDeviceGetUtilizationRates);
+       LOAD(nvmlDeviceGetEncoderUtilization);
+       LOAD(nvmlDeviceGetTemperature);
+@@ -299,7 +304,12 @@ namespace {
+         return false;
+       }
+       _inited = true;
+-      if (nvmlDeviceGetHandleByIndex_v2(0, &_dev) != NVML_SUCCESS) {
++      if (pci_address.empty()) {
++        if (nvmlDeviceGetHandleByIndex_v2(0, &_dev) != NVML_SUCCESS) {
++          _dev = nullptr;
++        }
++      } else if (!nvmlDeviceGetHandleByPciBusId_v2 ||
++                 nvmlDeviceGetHandleByPciBusId_v2(pci_address.c_str(), &_dev) != NVML_SUCCESS) {
+         _dev = nullptr;
+       }
+       if (!_dev) {
+@@ -332,6 +342,7 @@ namespace {
+       nvmlShutdown = nullptr;
+       nvmlDeviceGetCount_v2 = nullptr;
+       nvmlDeviceGetHandleByIndex_v2 = nullptr;
++      nvmlDeviceGetHandleByPciBusId_v2 = nullptr;
+       nvmlDeviceGetUtilizationRates = nullptr;
+       nvmlDeviceGetEncoderUtilization = nullptr;
+       nvmlDeviceGetTemperature = nullptr;
+@@ -346,6 +357,7 @@ namespace {
+     nvmlShutdown_t nvmlShutdown = nullptr;
+     nvmlDeviceGetCount_v2_t nvmlDeviceGetCount_v2 = nullptr;
+     nvmlDeviceGetHandleByIndex_v2_t nvmlDeviceGetHandleByIndex_v2 = nullptr;
++    nvmlDeviceGetHandleByPciBusId_v2_t nvmlDeviceGetHandleByPciBusId_v2 = nullptr;
+   };
+ 
+   // --- provider -----------------------------------------------------------------
+@@ -353,7 +365,15 @@ namespace {
+   class linux_host_stats_t: public platf::host_stats_provider_t {
+   public:
+     linux_host_stats_t() {
+-      _have_nvml = _nvml.try_open();
++      // NVML keeps the GPUs it initializes open until shutdown, so it is
++      // left alone when adapter_name selects a GPU it can't report on.
++      const auto selected = platf::gpu_selection::resolve(config::video.adapter_name);
++      if (selected.avoids_nvidia()) {
++        BOOST_LOG(::info) << "host_stats(linux): GPU stats need NVML, which stays closed because adapter_name selects "
++                          << config::video.adapter_name;
++        return;
++      }
++      _have_nvml = _nvml.try_open(selected.pci_address);
+       if (!_have_nvml) {
+         BOOST_LOG(::info) << "host_stats(linux): NVML not available; GPU stats will be N/A.";
+       }
+diff --git a/src/platform/linux/pyrowave_core.cpp b/src/platform/linux/pyrowave_core.cpp
+index 7c40170..b85547e 100644
+--- a/src/platform/linux/pyrowave_core.cpp
++++ b/src/platform/linux/pyrowave_core.cpp
+@@ -7,6 +7,7 @@
+ #include "context.hpp"
+ #include "cuda_shared.h"
+ #include "device.hpp"
++#include "gpu_selection.h"
+ #include "pyrowave_encoder.hpp"
+ #include "pyrowave_import_diagnostics.h"
+ #include "pyrowave_instance.h"
+@@ -39,6 +40,8 @@ namespace pyrowave::linux_gpu {
+     // pointers, so they must not overlap a reload. Encoders may run in parallel.
+     dispatch_gate_t loader_gate;
+     instance_lifetime_t process_instances;
++    // Created with NVIDIA's driver closed (config_t::without_nvidia).
++    instance_lifetime_t process_instances_without_nvidia;
+ 
+     VkFormat format_for(std::uint32_t fourcc) {
+       switch (fourcc) {
+@@ -120,6 +123,8 @@ namespace pyrowave::linux_gpu {
+         error = "PyroWave is shutting down";
+         return false;
+       }
++      // The process keeps the instance, and with it every driver it opened.
++      const platf::gpu_selection::vulkan_without_nvidia_t drivers {c.without_nvidia};
+       if (!Vulkan::Context::init_loader(nullptr)) {
+         error = "Vulkan loader unavailable";
+         return false;
+@@ -128,7 +133,8 @@ namespace pyrowave::linux_gpu {
+       // after device cleanup has completed. Retain one process-owned instance
+       // across probes, reconnects and capture reinitializations instead. Device
+       // and image destruction remains synchronous and ordered below.
+-      instance_factory = process_instances.acquire(vkCreateInstance, Vulkan::Context::get_instance_proc_addr());
++      auto &instances = c.without_nvidia ? process_instances_without_nvidia : process_instances;
++      instance_factory = instances.acquire(vkCreateInstance, Vulkan::Context::get_instance_proc_addr());
+       context.set_instance_factory(instance_factory.get());
+       context.set_num_thread_indices(1);
+       context.set_system_handles({});
+@@ -489,15 +495,17 @@ namespace pyrowave::linux_gpu {
+   }
+ 
+   void core_t::shutdown() {
+-    std::shared_ptr<instance_factory_t> retired;
++    std::shared_ptr<instance_factory_t> retired, retired_without_nvidia;
+     {
+       auto lock = loader_gate.lock_exclusive();
+       retired = process_instances.close();
++      retired_without_nvidia = process_instances_without_nvidia.close();
+     }
+     // All stream/probe cores have joined before the host calls this. Keep a
+     // possible vendor instance-destruction wait outside the dispatch lock and
+     // inside main's still-armed shutdown deadline, rather than static teardown.
+     retired.reset();
++    retired_without_nvidia.reset();
+   }
+ 
+   std::unique_ptr<core_t> core_t::create(const config_t &c, std::string &error) {
+diff --git a/src/platform/linux/pyrowave_core.h b/src/platform/linux/pyrowave_core.h
+index e991cd5..927aebf 100644
+--- a/src/platform/linux/pyrowave_core.h
++++ b/src/platform/linux/pyrowave_core.h
+@@ -17,6 +17,7 @@ namespace pyrowave::linux_gpu {
+     bool yuv444 = false, ten_bit = false, hdr = false;
+     std::array<float, 12> matrix {};
+     std::string render_device;
++    bool without_nvidia = false;  // Keep NVIDIA's Vulkan driver closed: neither the user nor this capture needs it.
+     std::string truehdr_runtime;
+     bool truehdr_external_sync = true;  // False selects the compatibility CPU-fence path.
+   };
+diff --git a/src/platform/linux/pyrowave_encode.cpp b/src/platform/linux/pyrowave_encode.cpp
+index 9c4c5a1..c9a92be 100644
+--- a/src/platform/linux/pyrowave_encode.cpp
++++ b/src/platform/linux/pyrowave_encode.cpp
+@@ -1,11 +1,13 @@
+ /** @file src/platform/linux/pyrowave_encode.cpp
+  * @brief Linux capture adapter for the Vulkan PyroWave encoder.
+  */
++#include "gpu_selection.h"
+ #include "graphics.h"
+ #include "pyrowave_core.h"
+ #ifdef SUNSHINE_BUILD_NVFBC_VK
+   #include "nvfbc_vk.h"
+ #endif
++#include "src/config.h"
+ #include "src/platform/common.h"
+ #include "src/pyrowave_host.h"
+ #include "src/pyrowave_protocol.h"
+@@ -22,6 +24,13 @@ namespace pyrowave::host {
+   }
+ 
+   namespace {
++    // Without an adapter_name every driver is opened, as the GPU isn't the
++    // user's choice. A capture on an NVIDIA GPU needs that GPU's driver.
++    bool without_nvidia(const std::string &render_device) {
++      return platf::gpu_selection::resolve(config::video.adapter_name).avoids_nvidia() &&
++             platf::gpu_selection::resolve(render_device).avoids_nvidia();
++    }
++
+     linux_gpu::config_t core_config(const session_params_t &p) {
+       linux_gpu::config_t c;
+       c.width = p.width;
+@@ -38,6 +47,7 @@ namespace pyrowave::host {
+         std::memcpy(c.matrix.data(), matrix, sizeof(float) * 12);
+       }
+       c.render_device = platf::resolve_render_device();
++      c.without_nvidia = without_nvidia(c.render_device);
+       return c;
+     }
+ 
+@@ -127,6 +137,7 @@ namespace pyrowave::host {
+           auto config = core_config(params);
+           if (!capture_device.empty()) {
+             config.render_device = capture_device;
++            config.without_nvidia = without_nvidia(capture_device);
+           }
+           core = linux_gpu::core_t::create(config, detail);
+           if (!core) {
+diff --git a/src/video.cpp b/src/video.cpp
+index c205ac5..e3f5014 100644
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -65,6 +65,7 @@ extern "C" {
+   #include "platform/linux/vaapi.h"
+ #endif
+ #ifdef __linux__
++  #include "platform/linux/gpu_selection.h"
+   #include "platform/linux/rtx_hdr_runtime.h"
+ #endif
+ 
+@@ -7526,6 +7527,16 @@ namespace video {
+       encoder_list.erase(std::remove(encoder_list.begin(), encoder_list.end(), &nvenc), encoder_list.end());
+     }
+ #endif
++#ifdef __linux__
++    // With another encoder and another GPU both chosen, a failed probe must
++    // not fall back to NVENC on a GPU the user may be keeping free.
++    if (!config::video.encoder.empty() && !config::video.encoder.starts_with("nvenc") &&
++        platf::gpu_selection::resolve(config::video.adapter_name).avoids_nvidia()) {
++      std::erase_if(encoder_list, [](const encoder_t *encoder) {
++        return encoder->name.starts_with("nvenc");
++      });
++    }
++#endif
+ #ifdef _WIN32
+     const auto amf_selection_policy = amf::lifecycle::encoder_selection_policy(config::video.encoder);
+     // Prefer native AMD automatically; explicit implementation choices remain strict.
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 84669ea..089ae68 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -955,6 +955,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+     sunshine_register_component(NAME test_component_linux_display_restore_dispatcher TEST_SOURCE unit/platform/linux/test_display_restore_dispatcher.cpp
+         LINK_LIBRARIES Threads::Threads)
+     sunshine_register_component(NAME test_component_linux_render_device TEST_SOURCE unit/platform/linux/test_render_device.cpp)
++    sunshine_register_component(NAME test_component_linux_gpu_selection TEST_SOURCE unit/platform/linux/test_gpu_selection.cpp)
+     sunshine_register_component(NAME test_component_linux_dmabuf_surface TEST_SOURCE unit/platform/linux/test_dmabuf_surface.cpp)
+     pkg_check_modules(TEST_PYROWAVE_IMPORT_DRM QUIET IMPORTED_TARGET libdrm)
+     if(TEST_PYROWAVE_IMPORT_DRM_FOUND)
+diff --git a/tests/unit/platform/linux/test_gpu_selection.cpp b/tests/unit/platform/linux/test_gpu_selection.cpp
+new file mode 100644
+index 0000000..095ce07
+--- /dev/null
++++ b/tests/unit/platform/linux/test_gpu_selection.cpp
+@@ -0,0 +1,111 @@
++#include "src/platform/linux/gpu_selection.h"
++
++#include <cstdlib>
++#include <gtest/gtest.h>
++#include <sys/stat.h>
++
++using platf::gpu_selection::kind_e;
++using platf::gpu_selection::vulkan_without_nvidia_t;
++
++namespace {
++  constexpr const char *disable = "VK_LOADER_DRIVERS_DISABLE";
++
++  class GpuSelection: public testing::Test {
++  protected:
++    std::filesystem::path root;
++
++    void SetUp() override {
++      char path[] = "/tmp/vibepollo-gpu-selection-XXXXXX";
++      const auto created = mkdtemp(path);
++      ASSERT_NE(created, nullptr);
++      root = std::filesystem::canonical(created);
++      std::filesystem::create_directories(root / "class");
++      std::filesystem::create_directories(root / "dri/by-path");
++      gpu("renderD128", "0000:00:02.0", "0x8086");
++      gpu("renderD129", "0000:01:00.0", "0x10de");
++      gpu("renderD130", "0000:09:00.0", "0x10de");
++    }
++
++    void TearDown() override {
++      std::filesystem::remove_all(root);
++    }
++
++    void gpu(const std::string &node, const std::string &address, const std::string &vendor) {
++      const auto device = root / "devices" / address;
++      std::filesystem::create_directories(device);
++      std::ofstream(device / "vendor") << vendor << '\n';
++      std::filesystem::create_directories(root / "class" / node);
++      std::filesystem::create_directory_symlink(device, root / "class" / node / "device");
++      // Opening it would block on this FIFO: a selection may only be looked up.
++      ASSERT_EQ(mkfifo((root / "dri" / node).c_str(), 0600), 0);
++      std::filesystem::create_symlink("../" + node, root / "dri/by-path" / ("pci-" + address + "-render"));
++    }
++
++    platf::gpu_selection::selection_t resolve(const std::string &name) {
++      return platf::gpu_selection::resolve(name, root / "class");
++    }
++  };
++}  // namespace
++
++TEST_F(GpuSelection, IntelNeedsNoNvidiaLibraries) {
++  const auto selected = resolve((root / "dri/renderD128").string());
++  EXPECT_EQ(selected.kind, kind_e::other);
++  EXPECT_EQ(selected.pci_address, "0000:00:02.0");
++  EXPECT_TRUE(selected.avoids_nvidia());
++}
++
++TEST_F(GpuSelection, EitherNvidiaGpuIsIdentifiedByItsAddress) {
++  const auto first = resolve((root / "dri/renderD129").string());
++  const auto second = resolve((root / "dri/by-path/pci-0000:09:00.0-render").string());
++  EXPECT_EQ(first.kind, kind_e::nvidia);
++  EXPECT_EQ(first.pci_address, "0000:01:00.0");
++  EXPECT_EQ(second.kind, kind_e::nvidia);
++  EXPECT_EQ(second.pci_address, "0000:09:00.0");
++  EXPECT_FALSE(second.avoids_nvidia());
++}
++
++TEST_F(GpuSelection, AutomaticAndNamedAdaptersAreUnrestricted) {
++  EXPECT_FALSE(resolve("").avoids_nvidia());
++  EXPECT_FALSE(resolve("GeForce").avoids_nvidia());
++  EXPECT_EQ(resolve("0").kind, kind_e::automatic);
++}
++
++TEST_F(GpuSelection, AMissingGpuIsNotReplacedByAnNvidiaOne) {
++  const auto selected = resolve((root / "dri/renderD131").string());
++  EXPECT_EQ(selected.kind, kind_e::missing);
++  EXPECT_TRUE(selected.avoids_nvidia());
++}
++
++TEST_F(GpuSelection, ANodeWithoutPciIdentityIsUnrestricted) {
++  std::filesystem::remove(root / "devices/0000:00:02.0/vendor");
++  EXPECT_EQ(resolve((root / "dri/renderD128").string()).kind, kind_e::automatic);
++}
++
++TEST(VulkanWithoutNvidia, AppliesOnlyInScope) {
++  unsetenv(disable);
++  {
++    vulkan_without_nvidia_t scope {true};
++    EXPECT_STREQ(std::getenv(disable), "*nvidia*");
++  }
++  EXPECT_EQ(std::getenv(disable), nullptr);
++  {
++    vulkan_without_nvidia_t scope {false};
++    EXPECT_EQ(std::getenv(disable), nullptr);
++  }
++}
++
++TEST(VulkanWithoutNvidia, KeepsTheUsersOwnDriverChoice) {
++  setenv("VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/mine.json", 1);
++  {
++    vulkan_without_nvidia_t scope {true};
++    EXPECT_EQ(std::getenv(disable), nullptr);
++  }
++  unsetenv("VK_DRIVER_FILES");
++  setenv(disable, "mine*", 1);
++  {
++    vulkan_without_nvidia_t scope {true};
++    EXPECT_STREQ(std::getenv(disable), "mine*");
++  }
++  EXPECT_STREQ(std::getenv(disable), "mine*");
++  unsetenv(disable);
++}

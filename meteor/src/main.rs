@@ -69,6 +69,7 @@ mod vda;
 mod vda_tiles;
 mod vda_vulkan;
 mod vda_assets;
+mod vulkan_driver;
 mod vulkan_processing;
 mod video_dump;
 mod video_tap;

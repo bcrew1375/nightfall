@@ -13,6 +13,7 @@ here does not mean its entire original implementation is unfinished.
 | [Windows PCVR routing](windows-pcvr-routing.md) | Proposed: per-game SteamVR or Monado routing, desktop stream stepping aside during PCVR, attach-mode controllers. Settle before merging fork work. |
 | [Automatic XR discovery](automatic-xr-runtime-discovery.md) | Linux activation/registration and Windows registered-driver acceptance; implementation in progress. |
 | [Virtual-monitor transitions](virtual-monitor-transition-speed.md) | Readiness-based restart and layout-preservation changes; live headset/Windows acceptance pending. |
+| [GPU selection](gpu-selection.md) | Keep unselected NVIDIA GPUs free for virtual machines; patches written for Meteor and the host, hardware acceptance pending. |
 | [Repository cleanup](repository-cleanup.md) | Dependency narrowing, renderer ownership and native subsystem splits. |
 | [Agent testing](agent-testing.md) | Extend the existing tools; scripted poses, display latency, install/download coverage. |
 | [Visual fidelity checklist](visual-fidelity.md) | Compatibility and native shader fixes pass local pixel checks; native output matches the decoded frame on the Quest. Now on desktop, 2D game and VR game quality: text scaling, stream resolution, bitrate and pacing. |

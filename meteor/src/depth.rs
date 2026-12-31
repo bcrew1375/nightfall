@@ -358,7 +358,7 @@ impl Depth {
         let ncnn_ok = if std::env::var("METEOR_NCNN").as_deref() == Ok("off") {
             false
         } else {
-            match ncnn::init(runtimes.ncnn) {
+            match ncnn::init_for(runtimes.ncnn, state.edgepad_gpu.as_deref()) {
                 Ok(source) => {
                     log::info!("Vulkan: {source}");
                     true
@@ -482,6 +482,9 @@ impl Depth {
     pub fn select_choice(&self,choice:&DepthChoice) {
         if !self.choice_groups().iter().any(|g|g.choices.contains(choice)) {self.set_status("Selected GPU/model combination is unavailable".into());return;}
         self.update_state(|s| {s.apply_choice(choice);});
+        if let Some(gpu)=choice.gpu.as_deref() && ncnn::restart_frees_gpus(gpu) {
+            log::info!("Host depth moves to {gpu}; the NVIDIA driver stays open until Meteor restarts");
+        }
         self.queue_model(&choice.model);
     }
     pub fn selection_label(&self)->String {
