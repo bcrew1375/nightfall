@@ -12,6 +12,10 @@ var primary_hand: int = PrimaryHand.RIGHT
 var hand_policy = preload("res://src/controller_hand_policy.gd").new()
 var primary_labels: Array = ["Right", "Left", "Auto"]
 
+## What becomes of the PC's gamepad once the controllers no longer act as one. Kept, a game
+## doesn't notice; taken away, many of them pause.
+var keep_pad_when_off := true
+
 var main: Node3D
 var active: bool = false
 var ctrl_type: int = CtrlType.GAMEPAD
@@ -121,6 +125,7 @@ func write_settings(config: ConfigFile) -> void:
 	config.set_value("controller", "ctrl_type", ctrl_type)
 	config.set_value("controller", "btn_toggle", btn_toggle)
 	config.set_value("controller", "primary_hand", primary_hand)
+	config.set_value("controller", "keep_pad_when_off", keep_pad_when_off)
 
 func read_settings(config: ConfigFile) -> void:
 	if config.has_section_key("controller", "active"):
@@ -134,6 +139,7 @@ func read_settings(config: ConfigFile) -> void:
 			ctrl_type = CtrlType.PAD_ABXY if old_mode == 1 else CtrlType.GAMEPAD
 	btn_toggle = clampi(config.get_value("controller", "btn_toggle", BtnToggle.TILT), 0, 2)
 	primary_hand = clampi(config.get_value("controller", "primary_hand", PrimaryHand.RIGHT), 0, 2)
+	keep_pad_when_off = bool(config.get_value("controller", "keep_pad_when_off", true))
 
 func _process(_delta):
 	if active and _process_gamepad_guide(): return
@@ -282,8 +288,7 @@ func _deactivate():
 	_prev_ly = 0
 	_prev_rx = 0
 	_prev_ry = 0
-	# Free its place, so a physical pad used next can be the host's first.
-	main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
+	_leave_pad()
 	active = false
 	_log("[CTRL] Deactivated")
 	if main.is_xr_active:
@@ -327,9 +332,13 @@ func _deactivate_silent():
 	_prev_rx = 0
 	_prev_ry = 0
 	if not is_gamepad_mode():
-		main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
+		_leave_pad()
 	elif main.is_streaming:
 		main.input_handler.neutral_pad_state(GamepadSlots.QUEST_PAD)
+
+func _leave_pad() -> void:
+	if keep_pad_when_off: main.input_handler.set_aside_quest_pad()
+	else: main.input_handler.release_pad(GamepadSlots.QUEST_PAD)
 
 func _log(msg: String):
 	if main and main.has_method("_log"):
@@ -628,6 +637,15 @@ func set_btn_toggle(value: int):
 	if main.ui_controller:
 		main.ui_controller.update_btn_toggle_btn()
 	_log("[CTRL] Button toggle: " + btn_toggle_labels[btn_toggle])
+
+func toggle_keep_pad_when_off():
+	keep_pad_when_off = not keep_pad_when_off
+	# One left plugged in goes at once.
+	if not keep_pad_when_off and not (active and is_gamepad_mode()): _leave_pad()
+	main.state_manager.save_state()
+	if main.ui_controller:
+		main.ui_controller.update_keep_pad_btn()
+	_log("[CTRL] Keep gamepad when off: %s" % keep_pad_when_off)
 
 func cycle_primary_hand():
 	set_primary_hand((primary_hand + 1) % 3)

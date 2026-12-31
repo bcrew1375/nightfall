@@ -258,6 +258,7 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 		if main.controller_mapper:
 			main.ui_controller.update_btn_toggle_btn()
 			main.ui_controller.update_primary_btn()
+			main.ui_controller.update_keep_pad_btn()
 		main.ui_controller.update_monitor_tab()
 	if apply_runtime and main.screen_manager:
 		main.screen_manager.update_bezel_size()
@@ -299,6 +300,7 @@ func load_state():
 		if main.ui_controller:
 			main.ui_controller.update_btn_toggle_btn()
 			main.ui_controller.update_primary_btn()
+			main.ui_controller.update_keep_pad_btn()
 	main.screen_manager.apply_curvature()
 	if main.stream_backend and main.stream_backend._v2:
 		main.stream_backend._v2.set_auto_reconnect(main.settings.auto_reconnect_enabled)

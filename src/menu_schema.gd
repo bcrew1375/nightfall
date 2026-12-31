@@ -196,6 +196,13 @@ static func get_tabs() -> Array:
 				],
 			},
 			{
+				"node_name": &"SettingsGamepadRow",
+				"title": "VR Controllers as Gamepad",
+				"options": [
+					_option(&"_ui_keep_pad_btn", "Keep Connected When Off", "On", "Keep the gamepad connected when Mapping is off. If not, many games pause.", TARGET_CONTROLLER, &"toggle_keep_pad_when_off"),
+				],
+			},
+			{
 				"node_name": &"SettingsScreensRow",
 				"title": "Screens",
 				"options": [

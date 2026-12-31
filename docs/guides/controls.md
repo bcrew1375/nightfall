@@ -51,6 +51,12 @@ Alternate Mode can be **Tilt**, **Head** or **None**. Tilt the relevant
 controller outward, or bring it close to your head, to use that hand's
 alternate mapping. The activation help describes the selected mode.
 
+**Keep Connected When Off**, under **VR Controllers as Gamepad** in the Advanced
+Settings, chooses what the PC sees once mapping is off. On, the default, leaves the
+gamepad there with nothing pressed, so a game doesn't notice, until you first use another
+gamepad. Off unplugs it, which makes many games pause; it is back on your next input with
+mapping on.
+
 While playing, the buttons' current actions show on either side of the main
 screen and change as you tilt. **Button Guide** in the Advanced Settings'
 Input section turns this off.

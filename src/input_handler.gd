@@ -50,6 +50,8 @@ var gamepads := GamepadSlots.new()
 var _layouts: Dictionary = {}
 # Android ID -> Godot device ID of pads Godot reported gone that are still there.
 var _changed_pads: Dictionary = {}
+# Controller mode was turned off with the Quest pad still plugged in on the host.
+var _quest_pad_aside := false
 # Godot device ID -> {input name: true}, so the log records each button/axis a
 # pad produces once per session - enough to diagnose a mis-mapped pad from a
 # saved log without flooding it.
@@ -221,6 +223,7 @@ func release_stream_mouse():
 # again on its first input.
 func reset_gamepads() -> void:
 	gamepads.clear()
+	_quest_pad_aside = false
 	_forwarded_keys.clear()
 	_forwarded_mouse_buttons.clear()
 	_xr_mouse_remainder = Vector2.ZERO
@@ -253,6 +256,11 @@ func send_pad_state(key: int, ctype: int, buttons: int, lt: int, rt: int,
 			focused_browser.gamepad_state(buttons, lt, rt, lx, ly, rx, ry)
 		return
 	var is_new := not gamepads.has(key)
+	if key == GamepadSlots.QUEST_PAD:
+		_quest_pad_aside = false
+	elif is_new and _quest_pad_aside:
+		# Free its place, so this pad can be the host's first.
+		release_pad(GamepadSlots.QUEST_PAD)
 	var slot := gamepads.acquire(key)
 	if slot < 0:
 		return
@@ -280,8 +288,17 @@ func neutral_pad_state(key: int) -> void:
 	if gamepads.has(key):
 		send_pad_state(key, ControllerLayout.CTYPE_XBOX, 0, 0, 0, 0, 0, 0, 0)
 
+# Controller mode is off: lets go of what the Quest pad holds. It stays plugged in,
+# or a game would report a lost controller, until another pad needs its place.
+func set_aside_quest_pad() -> void:
+	if not gamepads.has(GamepadSlots.QUEST_PAD): return
+	_quest_pad_aside = true
+	if main.is_streaming:
+		main.stream_backend.send_multi_controller_event(gamepads.slot_of(GamepadSlots.QUEST_PAD), gamepads.active_mask(), 0, 0, 0, 0, 0, 0, 0)
+
 # Takes a source's pad away from the host and frees its slot.
 func release_pad(key: int) -> void:
+	if key == GamepadSlots.QUEST_PAD: _quest_pad_aside = false
 	var slot := gamepads.release(key)
 	if slot >= 0 and main.is_streaming:
 		# A packet whose active mask lacks its own controller's bit removes
