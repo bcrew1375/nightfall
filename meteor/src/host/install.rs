@@ -1,4 +1,4 @@
-//! Downloads Meteor-Vibepollo for Nightfall from our fork's GitHub release.
+//! Downloads Meteor-Vibepollo for Nightfall from its GitHub release.
 //!
 //! The release is pinned here (version, URL, size, SHA-256), as the VDA
 //! files are in download.rs, so a host update ships with a Meteor update.
@@ -30,10 +30,10 @@ pub struct Release {
 pub const RELEASE: Option<Release> = None;
 #[cfg(target_os = "linux")]
 pub const RELEASE: Option<Release> = Some(Release {
-    version: "0.1.0-preview.8",
-    url: "https://github.com/tB0nE/Vibepollo/releases/download/meteor-vibepollo-v0.1.0-preview.8/Meteor-Vibepollo-0.1.0-preview.8-linux-x86_64.tar.zst",
-    size: 31_190_133,
-    sha256: "a6e430656e3f2b115d22cd8731d7faec49e2e1114095f0dfa425debda947c4e9",
+    version: "0.1.0-preview.8-gpu.1",
+    url: "https://github.com/bcrew1375/Vibepollo/releases/download/meteor-vibepollo-v0.1.0-preview.8-gpu.1/Meteor-Vibepollo-0.1.0-preview.8-gpu.1-linux-x86_64.tar.zst",
+    size: 30_902_504,
+    sha256: "6d2da9f2d993d55eaf9f1f4386fdd1d95bdba3981a25691b2c6a74c0d5d07e14",
     binary: "bin/meteor-vibepollo",
 });
 
