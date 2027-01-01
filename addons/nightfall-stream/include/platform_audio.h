@@ -14,6 +14,8 @@ public:
     virtual bool write_pcm(const float* data, size_t frames) = 0;
     virtual void pause() = 0;
     virtual void resume() = 0;
+    // The headset sleeps, or another app is in front.
+    virtual void set_app_paused(bool /*paused*/) {}
     virtual int get_latency_ms() const = 0;
 
     virtual std::string get_backend_name() const = 0;

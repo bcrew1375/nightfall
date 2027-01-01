@@ -1877,6 +1877,14 @@ func apply_audio_boost():
 		if OS.get_name() == "Android" and audio.has_method("set_android_output"):
 			audio.set_android_output(main.settings.android_audio_output)
 
+# Older native builds lack set_app_paused.
+func set_audio_app_paused(paused: bool) -> void:
+	if not (main.stream_backend and main.stream_backend._v2):
+		return
+	var audio = main.stream_backend._v2.get_audio_renderer()
+	if audio and audio.has_method("set_app_paused"):
+		audio.set_app_paused(paused)
+
 # USB Link (docs/plans/active/usb-link-streaming.md) - requests Horizon OS
 # 2.5+'s TRANSPORT_USB network so streaming can use the USB-C cable instead
 # of Wi-Fi. _usb_link_bridge() returns a fresh, stateless proxy each call,

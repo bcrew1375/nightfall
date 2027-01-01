@@ -90,6 +90,7 @@ int AudioRenderer::init(int audio_configuration, const POPUS_MULTISTREAM_CONFIGU
         return -1;
     }
 
+    audio_backend_->set_app_paused(app_paused_.load());
     initialized_.store(true);
     diagnostic_frames_ = diagnostic_failures_ = 0;
     memset(decoded_energy_, 0, sizeof(decoded_energy_));
@@ -265,6 +266,11 @@ void AudioRenderer::set_screen_azimuth(float radians) {
     surround_.set_screen_azimuth(radians);
 }
 
+void AudioRenderer::set_app_paused(bool paused) {
+    app_paused_.store(paused);
+    if (initialized_.load() && audio_backend_) audio_backend_->set_app_paused(paused);
+}
+
 void AudioRenderer::set_muted(bool muted) {
     muted_.store(muted);
 }
@@ -293,6 +299,7 @@ void AudioRenderer::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_backend_name"), &AudioRenderer::get_backend_name);
     ClassDB::bind_method(D_METHOD("set_volume_boost_db", "db"), &AudioRenderer::set_volume_boost_db);
     ClassDB::bind_method(D_METHOD("set_muted", "muted"), &AudioRenderer::set_muted);
+    ClassDB::bind_method(D_METHOD("set_app_paused", "paused"), &AudioRenderer::set_app_paused);
     ClassDB::bind_method(D_METHOD("set_screen_azimuth", "radians"), &AudioRenderer::set_screen_azimuth);
     ClassDB::bind_method(D_METHOD("is_muted"), &AudioRenderer::is_muted);
     ClassDB::bind_method(D_METHOD("get_volume_boost_db"), &AudioRenderer::get_volume_boost_db);
