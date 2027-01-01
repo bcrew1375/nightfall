@@ -228,7 +228,7 @@
 	"Pair": "Par",
 	"Enter PIN on Host": "Indtast PIN på værten",
 	"HDR": "HDR",
-	"Request HDR when the host display uses it; tone-mapped for the headset.": "Anmod om HDR, når værtens skærm bruger det; tonetilpasset til headsettet.",
+	"HDR if the PC display uses it, otherwise smoother dark shades (10-bit).": "HDR, hvis pc-skærmen bruger det, ellers jævnere mørke nuancer (10-bit).",
 	"About": "Om",
 	"Licences": "Licenser",
 	"Show the licences of Nightfall and the software it includes.": "Vis licenserne for Nightfall og den software, den indeholder.",

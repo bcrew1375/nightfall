@@ -129,6 +129,17 @@ def main(out, saved):
                   for i in range(len(COLOURS))]
         metrics[f'colours_{name}'] = [[round(float(v), 1) for v in value] for value in values]
         check(f'colours_{name}_error', max(abs(value - wanted).max() for value, wanted in zip(values, COLOURS)), 4)
+
+    # The 64 darkest greys. 8-bit limited range has 55 codes for them, so some
+    # neighbours merge and some steps are 2; a renderer fault adds to that.
+    for name in ramp:
+        values = [patch(pictures[name], 192 + 24 * i + 8, 1022, 8, 30).mean((0, 1)) for i in range(64)]
+        levels = np.round([value.mean() for value in values])
+        metrics[f'dark_{name}_levels'] = len(set(levels))
+        metrics[f'dark_{name}_reversals'] = int((np.diff(levels) < 0).sum())
+        check(f'dark_{name}_step', np.diff(levels).max(), 2)
+        check(f'dark_{name}_tint', max(np.ptp(value) for value in values), 2)
+        check(f'dark_{name}_error', max(abs(value - i).max() for i, value in enumerate(values)), 2)
     metrics['failures'] = failures
     if not saved:
         out.mkdir(parents=True, exist_ok=True)

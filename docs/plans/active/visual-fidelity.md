@@ -50,8 +50,9 @@ completion.
 
 ## P2: HDR, depth and geometry
 
-- [ ] Compare saturated HDR ramps before and after gamut conversion. Record clipped steps, hue shifts and Delta E 2000 against calibrated SDR target patches.
-- [ ] Evaluate output dithering separately on dark gradients. Count distinguishable steps and measure temporal noise.
+- [ ] Compare saturated HDR ramps before and after gamut conversion. **Conversion checked, real HDR video on the headset not**, 2027-01-01. The native HDR shader, run on the PC with 10-bit input, against the same formulas without lookup tables (`verify.py fidelity`, `hdr_*`): every PQ and HLG grey within 1 of 255, no tint, no step above 1, strong colours within 2 (one very bright cyan 2.6). Colours outside Rec.709 are clipped, which shifted hue by up to about 13° in BT.2020 greens and 9° in oranges. White at 203 nits comes out at 187 of 255. Delta E not computed. HDR never reached the headset: the Linux host reports no HDR whenever several screens share a video (`pipewire_multi.cpp`), so this needs a stream of one screen.
+- [x] Dark gradients, 2027-01-01, Quest 3, two 2560 x 1440 monitors in one 120 fps HEVC video, desktop not in HDR. Of the 64 darkest greys (`quest_native_fidelity.py`), 8-bit video kept 55, with steps of up to 2; 55 is all limited range has codes for. The renderer adds no error. The HDR setting asks for 10-bit video, which the host also sends from an SDR desktop: 63 of 64 and no step above 1. The user saw clear banding in 8-bit and found 10-bit noticeably smoother. The stream kept 120 fps. Dithering in the app can't help 8-bit video, as the shades are lost in encoding; not tried for 10-bit.
+- [x] Full-range video (`color_range = 1`): don't use it, 2027-01-01. The host sends it and the decoder reports it, but the Quest 3 still converts it as limited range: greys of 16 and below become 0, 240 becomes 255.
 - [ ] (Parked: AI 3D) Measure final stereo displacement on a zero-shift plane and moving occlusion edges. Compare higher precision or zero-centred offsets only if errors survive refinement.
 - [ ] Restore desktop XR verification. Compare per-eye calibration grids, pointer hits, bezels, controls and drop outlines on flat, cylindrical and spherical layouts. Record alignment error separately from unavoidable gaps between flat panels on sphere caps.
 

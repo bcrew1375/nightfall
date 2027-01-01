@@ -228,7 +228,7 @@
 	"Pair": "Koppelen",
 	"Enter PIN on Host": "Voer de pincode in op de host",
 	"HDR": "HDR",
-	"Request HDR when the host display uses it; tone-mapped for the headset.": "Vraag HDR aan als het hostscherm het gebruikt; aangepast voor de headset.",
+	"HDR if the PC display uses it, otherwise smoother dark shades (10-bit).": "HDR als het pc-scherm het gebruikt, anders vloeiender donkere tinten (10-bit).",
 	"About": "Over",
 	"Licences": "Licenties",
 	"Show the licences of Nightfall and the software it includes.": "Toon de licenties van Nightfall en de software die het bevat.",
