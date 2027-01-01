@@ -106,6 +106,8 @@ func _test_app_persistence_round_trip() -> void:
 	source.quick_start_enabled = true
 	source.audio_boost_db = 24
 	source.android_audio_output = 1
+	assert(not source.sound_on_pc) # The PC stays quiet unless chosen.
+	source.sound_on_pc = true
 	source.microphone_enabled = true
 	source.hdr_enabled = true
 	source.idle_timeout_min = 60
@@ -149,6 +151,8 @@ func _test_app_persistence_round_trip() -> void:
 	SettingsPersistence.read_app(config_off, loaded_off, true, [0, 6, 7])
 	assert(loaded_off.frame_pacing == AppSettings.PACING_OFF)
 	assert(loaded.android_audio_output == 1)
+	assert(loaded.sound_on_pc)
+	assert(not fresh.sound_on_pc)
 	assert(loaded.browser_resolution == 1)
 	assert(not loaded.bezel_enabled)
 	assert(not loaded.text_smoothing)

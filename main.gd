@@ -557,6 +557,7 @@ var _ui_quick_start_btn: Button
 var _ui_audio_boost_btn: Button
 var _ui_audio_output_btn: Button
 var _ui_surround_btn: Button
+var _ui_sound_on_pc_btn: Button
 var _ui_usb_link_btn: Button
 var _ui_hdr_btn: Button
 var _ui_multipath_btn: Button

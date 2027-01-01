@@ -60,6 +60,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("stream", "audio_boost_db", settings.audio_boost_db)
 	config.set_value("stream", "android_audio_output", settings.android_audio_output)
 	config.set_value("stream", "surround_channels", settings.surround_channels)
+	config.set_value("stream", "sound_on_pc", settings.sound_on_pc)
 	config.set_value("stream", "microphone", settings.microphone_enabled)
 	config.set_value("stream", "idle_timeout_min", settings.idle_timeout_min)
 	config.set_value("local_capture", "restore_token", settings.pipewire_restore_token)
@@ -194,6 +195,7 @@ static func read_app(
 	settings.android_audio_output = clampi(int(config.get_value("stream", "android_audio_output", 0)), 0, 1)
 	settings.surround_channels = int(config.get_value("stream", "surround_channels", 2))
 	if settings.surround_channels not in SURROUND_CHANNELS: settings.surround_channels = 2
+	settings.sound_on_pc = bool(config.get_value("stream", "sound_on_pc", false))
 	settings.microphone_enabled = config.get_value(
 		"stream", "microphone", AppSettings.DEFAULT_MICROPHONE_ENABLED) == true
 	settings.idle_timeout_min = config.get_value(

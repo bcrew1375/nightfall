@@ -214,6 +214,12 @@ func _run():
 	assert(planner.monitor_first_frame_pending)
 	planner.record_monitor_transition_stage("first_frame_submitted")
 	assert(planner.monitor_transition.complete and not planner.monitor_first_frame_pending)
+	# Without Meteor's say the setting decides, and the PC stays quiet by default.
+	assert(not planner.meteor_chooses_audio() and planner.local_audio_play_mode("") == 0)
+	plan_owner.settings.sound_on_pc = true
+	assert(planner.local_audio_play_mode("") == 1 and planner.local_audio_play_mode("headset") == 0)
+	plan_owner.settings.sound_on_pc = false
+	assert(planner.local_audio_play_mode("both") == 1 and planner.local_audio_play_mode("pc") == 1)
 	plan_owner.free()
 	owner.free()
 	print("All stream restart readiness, coalescing and cancellation tests passed")

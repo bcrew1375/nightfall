@@ -146,6 +146,9 @@ var android_audio_output: int = 0
 ## Channels asked of the host: 2 stereo, or 6/8 for 5.1/7.1 played as virtual
 ## speakers around the screen (addons/nightfall-stream/src/audio/virtual_surround.h).
 var surround_channels: int = 2
+## The PC keeps playing a stream's sound too. Only asked of a host when Meteor
+## doesn't say where the sound plays (stream_manager.gd::local_audio_play_mode()).
+var sound_on_pc: bool = false
 var idle_timeout_min: int = DEFAULT_IDLE_TIMEOUT_MIN
 var pipewire_restore_token: String = DEFAULT_PIPEWIRE_RESTORE_TOKEN
 var usb_link_enabled: bool = DEFAULT_USB_LINK_ENABLED
@@ -205,6 +208,7 @@ func reset_general() -> void:
 	audio_boost_db = DEFAULT_AUDIO_BOOST_DB
 	android_audio_output = 0
 	surround_channels = 2
+	sound_on_pc = false
 	microphone_enabled = DEFAULT_MICROPHONE_ENABLED
 	idle_timeout_min = DEFAULT_IDLE_TIMEOUT_MIN
 	pipewire_restore_token = DEFAULT_PIPEWIRE_RESTORE_TOKEN

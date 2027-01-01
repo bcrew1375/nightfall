@@ -231,9 +231,10 @@ func start_stream(host_id: int, app_id: int, forced_resolution: Vector2i = Vecto
 	options["packet_size"] = 1024
 	options["streaming_remotely"] = 2
 	options["surroundAudioInfo"] = VirtualSurroundMath.surround_audio_info(main.settings.surround_channels)
-	# Meteor's tray decides where the sound plays (MeteorClient.audio_output()).
+	# Meteor's tray decides where the sound plays (MeteorClient.audio_output());
+	# without it, the Sound Plays On setting.
 	_audio_output = MeteorClient.audio_output(_meteor)
-	options["local_audio_play_mode"] = MeteorClient.local_audio_play_mode(_audio_output)
+	options["local_audio_play_mode"] = local_audio_play_mode(_audio_output)
 	if hdr_requested():
 		options["hdr_mode"] = 1
 	main._log("[STREAM] screens requested: %s (layout.source=%s, enabled=%s)" % [
@@ -388,10 +389,18 @@ func _compute_capture_outputs() -> String:
 # Nightfall Meteor's port map when the current launch goes through it (see
 # MeteorClient), else {}.
 var _meteor: Dictionary = {}
-# Where this stream's sound plays, as Meteor said at launch ("" = both).
+# Where this stream's sound plays, as Meteor said at launch ("" = it didn't,
+# so the Sound Plays On setting applies).
 var _audio_output := ""
 var _audio_watch := 0
 const AUDIO_POLL_SECONDS := 2.0
+
+func meteor_chooses_audio() -> bool:
+	return not _audio_output.is_empty()
+
+func local_audio_play_mode(output: String) -> int:
+	if output.is_empty(): output = "both" if main.settings.sound_on_pc else "headset"
+	return MeteorClient.local_audio_play_mode(output)
 
 ## "PC" only: the headset keeps the stream but stays silent.
 func audio_muted() -> bool:
@@ -412,8 +421,8 @@ func watch_audio_output() -> void:
 		if not output in MeteorClient.AUDIO_OUTPUTS or output == _audio_output: continue
 		var previous := _audio_output
 		_audio_output = output
-		main._log("[AUDIO] Meteor: audio plays on %s (was %s)" % [output, previous if not previous.is_empty() else "both"])
-		if MeteorClient.local_audio_play_mode(output) != MeteorClient.local_audio_play_mode(previous):
+		main._log("[AUDIO] Meteor: audio plays on %s (was %s)" % [output, previous if not previous.is_empty() else "not set"])
+		if local_audio_play_mode(output) != local_audio_play_mode(previous):
 			main.settings_controller._schedule_stream_restart()
 			return
 		main.settings_controller.apply_audio_boost()
