@@ -92,7 +92,23 @@ func anchor() -> Transform3D:
 ## Surface coordinates of a screen's centre. A sphere screen's node sits at its
 ## patch's middle latitude, which is not quite its middle grid height.
 func screen_centre(screen: VRScreen) -> Vector3:
-	var centre := to_grid(anchor().affine_inverse() * screen.surface_pose().origin)
+	return _centre_at(screen, screen.surface_pose().origin)
+
+## The point of the surface a panel in front of it is at, whichever way the panel faces:
+## straight out from the middle of the sphere its row is on, or from the axis.
+func _surface_behind(screen: VRScreen) -> Vector3:
+	if screen.surface_inset == 0.0: return screen.global_position
+	var middle := Vector3(0, 0, radius())
+	var offset := anchor().affine_inverse() * screen.global_position - middle
+	if screen.on_cap():
+		offset = offset.normalized() * ScreenPlacementGrid.sphere_radius(radius(), straight())
+	else:
+		var out := Vector2(offset.x, offset.z).normalized() * radius()
+		offset = Vector3(out.x, offset.y, out.y)
+	return anchor() * (middle + offset)
+
+func _centre_at(screen: VRScreen, at: Vector3) -> Vector3:
+	var centre := to_grid(anchor().affine_inverse() * at)
 	if screen.on_cap():
 		centre.y += screen.surface_y - ScreenPlacementGrid.cap_y(screen.surface_lat,
 			ScreenPlacementGrid.side_of(screen.surface_y), screen.placement_radius, screen.surface_straight)
@@ -156,16 +172,21 @@ func _leave_surface(screen: VRScreen) -> void:
 	_set_surface(screen, ScreenPlacementGrid.Shape.ORIGINAL, 0.0, {"y": 0.0, "on_cap": false, "straight": 0.0, "lat": 0.0})
 
 ## The furthest from the centre a screen on this surface may be. The rows above and
-## below a tall primary on a cylinder grid lie on a slightly larger sphere.
-static func _furthest(r: float, straight_height: float) -> float:
-	return maxf(ReachLimit.MAX_SCREEN_DISTANCE, ScreenPlacementGrid.sphere_radius(r, straight_height)) + ReachLimit.SLACK
+## below a tall primary on a cylinder grid lie on a slightly larger sphere. The surface is
+## centred as high up as the primary, and ahead of the viewer if that is a far panel with
+## the surface behind it: that much further away it gets above, below and in front.
+## `frame`: the grid's (anchor()).
+func _furthest(r: float, straight_height: float, frame: Transform3D) -> float:
+	var middle := frame * Vector3(0, 0, r) - WorkspaceStability.centre_of(main).origin
+	var off := Vector2(middle.dot(frame.basis.y.normalized()), maxf(-middle.dot(frame.basis.z.normalized()), 0.0)).length()
+	return maxf(ReachLimit.MAX_SCREEN_DISTANCE, ScreenPlacementGrid.sphere_radius(r, straight_height) + off) + ReachLimit.SLACK
 
 ## `centre`, brought along the surface towards the primary as far as it takes to be within
 ## reach: the surface may go round behind the viewer further away than screens may be.
 func _within_reach(centre: Vector3, height: float, r: float, current: int, frame: Transform3D) -> Vector3:
 	var middle := WorkspaceStability.centre_of(main).origin
 	var state := _band_state(centre.y, height, r, current)
-	var most := _furthest(r, state.straight)
+	var most := _furthest(r, state.straight, frame)
 	var away := func(point: Vector3) -> float:
 		var at := _band_state(point.y, height, r, current)
 		return middle.distance_to(frame * ScreenPlacementGrid.band_transform(point.x, point.y, at.info, r, at.straight).origin)
@@ -420,7 +441,7 @@ func refit(screen: VRScreen) -> void:
 func keep_in_reach(screen: VRScreen) -> bool:
 	if screen == main.primary_screen or main.primary_screen == null: return false
 	if not screen.on_surface() or screen.surface != shape() or main.primary_screen.surface != shape(): return false
-	if distance(screen) > _furthest(radius(), straight()): _place(screen, screen_centre(screen), shape(), radius())
+	if distance(screen) > _furthest(radius(), straight(), anchor()): _place(screen, screen_centre(screen), shape(), radius())
 	return true
 
 ## How near and far the primary can be for the screens on the surface, which go
@@ -428,7 +449,7 @@ func keep_in_reach(screen: VRScreen) -> bool:
 func carry_limits(held: Transform3D, starts: Dictionary) -> Vector2:
 	var limits := Vector2(0.0, INF)
 	if not ScreenPlacementGrid.single_surface(shape()): return limits
-	var most := _furthest(radius(), straight())
+	var most := _furthest(radius(), straight(), anchor())
 	for screen in starts:
 		if not is_instance_valid(screen) or not screen.on_surface(): continue
 		var from: Vector3 = held.orthonormalized().affine_inverse() * starts[screen].origin
@@ -437,10 +458,16 @@ func carry_limits(held: Transform3D, starts: Dictionary) -> Vector2:
 	return limits if limits.x <= limits.y else Vector2(0.0, INF)
 
 ## The move that brings the screens held together by the grip within reach, as one piece.
+## One above or below the primary may have been further away (_furthest()): as far is fine.
 func group_correction(held: Array) -> Vector3:
 	var middle := WorkspaceStability.centre_of(main).origin
-	var most := _furthest(radius(), straight()) if ScreenPlacementGrid.single_surface(shape()) \
+	var on_surface := ScreenPlacementGrid.single_surface(shape())
+	var most := maxf(ReachLimit.MAX_SCREEN_DISTANCE, ScreenPlacementGrid.sphere_radius(radius(), straight())) + ReachLimit.SLACK if on_surface \
 			else (ReachLimit.MAX_SCREEN_DISTANCE if main.settings.snaps_around() else ReachLimit.MAX_NEIGHBOUR_DISTANCE)
+	if on_surface:
+		for screen in main.grab_group_start_transforms:
+			if is_instance_valid(screen) and screen.on_surface():
+				most = maxf(most, main.grab_group_start_transforms[screen].origin.distance_to(middle) + 0.001)
 	var moved := Vector3.ZERO
 	for i in 40:
 		var worst := Vector3.ZERO
@@ -762,7 +789,9 @@ func _drag_on_surface(screen: VRScreen, delta: float) -> void:
 	var current := shape()
 	var r := radius()
 	var frame := anchor()
-	var centre := screen_centre(screen) if screen.surface == current else to_grid(frame.affine_inverse() * screen.global_position)
+	# In the hand a Flat or Slight Curve panel faces the viewer, not the surface's centre,
+	# so its surface_pose() is off to one side.
+	var centre := _centre_at(screen, _surface_behind(screen)) if screen.surface == current else to_grid(frame.affine_inverse() * screen.global_position)
 	centre.z = 0.0
 	if screen != _owner:
 		_owner = screen

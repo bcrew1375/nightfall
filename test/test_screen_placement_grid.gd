@@ -208,6 +208,8 @@ func run():
 	controller.radius()
 	assert(screen.global_transform == primary_before and secondary.global_transform == secondary_before, "Changing anchor must preserve both poses")
 	_test_dock_beside_far_primary()
+	_test_same_places_as_before()
+	_test_above_and_below_far_primary()
 	_test_grip()
 	_test_sphere_patches(owner, controller)
 	owner.free()
@@ -391,6 +393,107 @@ func _test_dock_beside_far_primary() -> void:
 			assert(other.position.distance_to(owner.xr_camera.global_position + ahead * 10.0) < 0.001, "Before it is added, too")
 			owner.add_child(other)
 			owner.free()
+
+## Where Nightfall 0.9.3 puts screens around a 3.2 x 1.8 m primary 4 m away, at eye level:
+## grid shape, curvature, widths across, heights up, position. These grids stay as they were.
+const PLACES_0_9_3 := [
+	[2, 0, 0, 1, Vector3(0.000, 3.198, -4.472)],
+	[2, 0, 0, -1, Vector3(0.000, -0.578, -4.472)],
+	[2, 0, 1, 0, Vector3(2.994, 1.310, -3.008)],
+	[2, 0, 1, 1, Vector3(3.276, 3.198, -3.386)],
+	[2, 1, 0, 1, Vector3(0.000, 3.198, -4.472)],
+	[2, 1, 0, -1, Vector3(0.000, -0.578, -4.472)],
+	[2, 1, 1, 0, Vector3(2.994, 1.310, -3.008)],
+	[2, 1, 1, 1, Vector3(3.276, 3.198, -3.386)],
+	[2, 2, 0, 1, Vector3(0.000, 2.937, -3.728)],
+	[2, 2, 0, -1, Vector3(0.000, -0.317, -3.728)],
+	[2, 2, 1, 0, Vector3(2.986, 1.310, -3.010)],
+	[2, 2, 1, 1, Vector3(2.823, 2.937, -2.792)],
+	[1, 0, 0, 1, Vector3(0.000, 3.179, -4.538)],
+	[1, 0, 0, -1, Vector3(0.000, -0.559, -4.538)],
+	[1, 0, 1, 0, Vector3(2.883, 1.310, -3.044)],
+	[1, 0, 1, 1, Vector3(3.205, 3.179, -3.476)],
+	[1, 1, 0, 1, Vector3(0.000, 3.179, -4.431)],
+	[1, 1, 0, -1, Vector3(0.000, -0.559, -4.431)],
+	[1, 1, 1, 0, Vector3(2.947, 1.310, -3.023)],
+	[1, 1, 1, 1, Vector3(3.205, 3.179, -3.369)],
+	[1, 2, 0, 1, Vector3(0.000, 2.981, -3.798)],
+	[1, 2, 0, -1, Vector3(0.000, -0.361, -3.798)],
+	[1, 2, 1, 0, Vector3(2.986, 1.310, -3.010)],
+	[1, 2, 1, 1, Vector3(2.865, 2.981, -2.848)],
+]
+
+func _test_same_places_as_before() -> void:
+	for place in PLACES_0_9_3:
+		var owner := Owner.new()
+		root.add_child(owner)
+		owner.add_child(owner.xr_camera)
+		owner.xr_camera.global_position = Vector3(0, 1.31, 0)
+		owner.settings.grid_mode_enabled = true
+		owner.settings.placement_grid_shape = place[0]
+		for i in 2:
+			var screen := Screen.new()
+			screen.main = owner
+			screen.mesh_size = Vector2(3.2, 1.8)
+			screen.curvature = place[1]
+			owner.add_child(screen)
+			screen.global_position = Vector3(0, 1.31, -4)
+			owner.screens.append(screen)
+		owner.primary_screen = owner.screens[0]
+		var grid := ScreenPlacementController.new(owner)
+		owner.placement_grid = grid
+		grid._place(owner.screens[1], Vector3(place[2] * 3.2, place[3] * 1.8, 0), place[0], grid.radius())
+		assert(owner.screens[1].global_position.distance_to(place[4]) < 0.002, "%s: %s" % [place, owner.screens[1].global_position])
+		owner.free()
+
+## Around a primary as far away as it can be and off eye level, another as large goes
+## above and below it, edge to edge with whichever curve, and stays there when restored.
+func _test_above_and_below_far_primary() -> void:
+	for shape in [1, 2]:
+		for curved in 3:
+			for side in [1.0, -1.0]:
+				for rise in [0.86, -0.86]:
+					var owner := Owner.new()
+					root.add_child(owner)
+					owner.add_child(owner.xr_camera)
+					owner.add_child(owner.ray)
+					var eye := Vector3(0, 1.2, 0)
+					owner.xr_camera.global_position = eye
+					owner.settings.grid_mode_enabled = true
+					owner.settings.placement_grid_shape = shape
+					for i in 2:
+						var screen := Screen.new()
+						screen.main = owner
+						screen.mesh_size = Vector2(11.68, 6.57)
+						screen.curvature = curved
+						owner.add_child(screen)
+						screen.global_position = eye + Vector3(0, rise, -9.9)
+						owner.screens.append(screen)
+					owner.primary_screen = owner.screens[0]
+					var other: VRScreen = owner.screens[1]
+					var grid := ScreenPlacementController.new(owner)
+					owner.placement_grid = grid
+					grid._place(other, Vector3(0, side * 7.0, 0), shape, grid.radius())
+					var hand := Vector3(0.2, 0.9, -0.2)
+					var grab := Interaction.new(owner)
+					owner.grabbed_node = other
+					grab._screen_grab = ScreenGrab.new(other.global_transform, other.global_position, Transform3D(Basis.looking_at(other.global_position - hand), hand), eye)
+					var first := (other.global_position - hand).normalized()
+					var target := (grid.surface_preview(Vector3(0, side * 6.57, 0), other.mesh_size).screen.origin - hand as Vector3).normalized()
+					for step in 60:
+						owner.ray.global_transform = Transform3D(Basis.looking_at(first.slerp(target, minf(step / 30.0, 1.0))), hand)
+						grab._screen_grab.steady(owner.ray.global_transform, 0.1)
+						grab.handle_grab()
+					var case := "shape %d, curve %d, side %d, %.2f up" % [shape, curved, side, rise]
+					# The step this takes the snap to depends on the frame rate; the hand is within half of one.
+					var at := grid.screen_centre(other)
+					assert(absf(at.x) < 0.06 and absf(at.y - side * 6.57) < 0.06, "%s: %s" % [case, at])
+					var placed := other.global_position
+					StateManager.new(owner).keep_in_reach(other)
+					assert(other.global_position.distance_to(placed) < 0.001, case)
+					owner.grab_group_start_transforms = {other: other.global_transform}
+					assert(grid.group_correction([other, owner.primary_screen]) == Vector3.ZERO, case + ": taken along by the grip, it stays as far away")
+					owner.free()
 
 func _test_sphere_patches(owner, controller: ScreenPlacementController) -> void:
 	# The patch model: points lie on the sphere and the angles round-trip.
