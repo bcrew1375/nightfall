@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Gets the patched Android engine out of the official release APK, so a release
-# APK can be built without compiling Godot. Refuses if this checkout's Godot
+# Gets the patched Android engine and the depth models out of the official release
+# APK, so a release APK can be built without compiling Godot. Refuses if this checkout's Godot
 # version or engine patches differ from the ones that release was built from.
 #
 # usage: fetch_release_engine.sh <new folder>
@@ -26,6 +26,7 @@ curl -fsSL --retry 3 -o "$WORK/nightfall.apk" "$URL"
 echo "$NIGHTFALL_RELEASE_ENGINE_APK_SHA256  $WORK/nightfall.apk" | sha256sum -c --quiet
 unzip -p "$WORK/nightfall.apk" lib/arm64-v8a/libgodot_android.so > "$WORK/engine.so"
 echo "$NIGHTFALL_RELEASE_ENGINE_SHA256  $WORK/engine.so" | sha256sum -c --quiet
-mkdir -p "$OUT"
+mkdir -p "$OUT/models"
+unzip -q -j "$WORK/nightfall.apk" 'assets/*.tflite' -d "$OUT/models"
 cp "$WORK/engine.so" "$OUT/libgodot_android.so"
-echo "Nightfall $NIGHTFALL_RELEASE_ENGINE_VERSION's engine is at $OUT/libgodot_android.so"
+echo "Nightfall $NIGHTFALL_RELEASE_ENGINE_VERSION's engine is at $OUT/libgodot_android.so, its depth models in $OUT/models"

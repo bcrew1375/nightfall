@@ -21,6 +21,19 @@ on:
       - meteor/tools/build_ffmpeg_runtime.sh
       - meteor/tools/release_metadata.py
       - tools/build_support/fetch_meteor_release_inputs.sh
+      - addons/nightfall-stream/**
+      - android/**
+      - build.sh
+      - export_presets.cfg
+      - extensions/**
+      - patches/**
+      - tools/build_support/app_version.sh
+      - tools/build_support/build_android.sh
+      - tools/build_support/fetch_release_engine.sh
+      - tools/build_support/native_xr_versions.sh
+      - tools/build_support/package_android_models.sh
+      - tools/build_support/prepare_android_release.sh
+      - vcpkg-overlay/**
 
 permissions: {}
 
@@ -88,9 +101,162 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  quest-apk:
+    name: Quest APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      # The fork's app, installed next to the official one. Android only updates it
+      # with an APK signed by the same key, which has this fingerprint.
+      NIGHTFALL_PACKAGE_NAME: app.nightfall.quest.debug
+      NIGHTFALL_APP_NAME: Nightfall (Fork)
+      SIGNING_KEY_SHA256: 1b4caf405e36687382d54d5b539c3eab257a1c45e3215efbeac263cc5f9816b1
+      GODOT_URL: https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable
+      GODOT_SHA256: 0b1a6c54c2c619c12e169fe9241edda4b81080b519451cec2984bf0d2c6cb73c
+      GODOT_TEMPLATES_SHA256: 9714459dc071907c0f3d5f17d608faf69e7cda21331fc5d39c4503ffa4e99eec
+      VCPKG_COMMIT: 41536654189961b6bf8ff603207f7efc2cf98ca3
+      VCPKG_DISABLE_METRICS: 1
+    steps:
+      # Android refuses an update whose number is lower than the installed one's.
+      # -fork.2 becomes build 20, which leaves 21-29 for test builds made by hand.
+      - name: Work out the build number
+        run: |
+          build=0
+          if [[ "$VERSION" == *-fork.* ]]; then
+            [[ "$VERSION" =~ -fork\.([1-9])$ ]] || {
+              echo "::error::The fork number must be 1 to 9. After that, raise the version."; exit 1; }
+            build=$((BASH_REMATCH[1] * 10))
+          fi
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Only builds started by hand from main get the real key. Other builds are
+      # signed with a one-time key.
+      - name: Prepare the signing key
+        env:
+          KEYSTORE_BASE64: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.NIGHTFALL_KEYSTORE_BASE64 || '' }}
+          NEEDS_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_release }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/signing.keystore"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
+            fingerprint="$(keytool -list -v -keystore "$key" -storepass android -alias androiddebugkey |
+              sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')"
+            [ "$fingerprint" = "$SIGNING_KEY_SHA256" ] || {
+              echo "::error::NIGHTFALL_KEYSTORE_BASE64 isn't the key the installed app was signed with"; exit 1; }
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          elif [ "$NEEDS_KEY" = true ]; then
+            echo "::error::A draft release needs the NIGHTFALL_KEYSTORE_BASE64 secret, and must be run from main"; exit 1
+          else
+            keytool -genkeypair -keystore "$key" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Nightfall test"
+          fi
+          # These are the standard Android debug key's name and password, not secrets.
+          cat > "$RUNNER_TEMP/release.env" <<END
+          NIGHTFALL_KEYSTORE_PATH=$key
+          NIGHTFALL_KEYSTORE_USER=androiddebugkey
+          NIGHTFALL_KEYSTORE_PASSWORD=android
+          END
+          echo "NIGHTFALL_ENV_FILE=$RUNNER_TEMP/release.env" >> "$GITHUB_ENV"
+
+      - name: Install Godot, vcpkg, Rust and SCons
+        run: |
+          source tools/build_support/native_xr_versions.sh
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/templates"
+          curl -fsSL --retry 3 -o "$tools/godot.zip" "${GODOT_URL}_linux.x86_64.zip"
+          curl -fsSL --retry 3 -o "$tools/templates.tpz" "${GODOT_URL}_export_templates.tpz"
+          printf '%s\n' "$GODOT_SHA256  $tools/godot.zip" "$GODOT_TEMPLATES_SHA256  $tools/templates.tpz" | sha256sum -c
+          unzip -q "$tools/godot.zip" -d "$tools"
+          unzip -q -j "$tools/templates.tpz" templates/android_source.zip templates/version.txt -d "$tools/templates"
+          rm "$tools/templates.tpz"
+
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git "$tools/vcpkg"
+          git -C "$tools/vcpkg" checkout --quiet --detach "$VCPKG_COMMIT"
+          "$tools/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+
+          rustup toolchain install 1.92.0 --profile minimal --no-self-update --target aarch64-linux-android
+          rustup override set 1.92.0
+          pipx install scons==4.9.1
+          sudo apt-get update && sudo apt-get install --yes ninja-build
+
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          ndk="$ANDROID_HOME/ndk/$NIGHTFALL_ANDROID_NDK_VERSION"
+          test -d "$ndk"
+          cat >> "$GITHUB_ENV" <<END
+          NIGHTFALL_GODOT_EDITOR=$tools/Godot_v4.7-stable_linux.x86_64
+          NIGHTFALL_GODOT_TEMPLATE_DIR=$tools/templates
+          NIGHTFALL_CARGO=$(command -v cargo)
+          NIGHTFALL_JAVA_HOME=$JAVA_HOME_17_X64
+          JAVA_HOME=$JAVA_HOME_17_X64
+          ANDROID_NDK_ROOT=$ndk
+          ANDROID_NDK_HOME=$ndk
+          VCPKG_ROOT=$tools/vcpkg
+          VCPKG_DEFAULT_BINARY_CACHE=$RUNNER_TEMP/vcpkg-cache
+          END
+
+      # FFmpeg, OpenSSL and the other libraries take longest to compile and rarely change.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-android-${{ env.VCPKG_COMMIT }}-${{ hashFiles('addons/nightfall-stream/vcpkg*.json', 'addons/nightfall-stream/vcpkg-overlay/**', 'vcpkg-overlay/**') }}
+          restore-keys: vcpkg-android-
+
+      - name: Get and compile what the APK needs
+        run: |
+          python3 .devcontainer/scripts/configure-godot.py
+          tools/build_support/prepare_android_release.sh "$RUNNER_TEMP/prepared"
+
+      - name: Build
+        run: |
+          source "$RUNNER_TEMP/prepared/build.env"
+          ./build.sh --release --version "$VERSION" --build "$BUILD_NUMBER"
+
+      - name: Check the APK
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          apk=Nightfall-Android-arm64-v8a.apk
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          grep -E "^(package|application):" badging.txt
+          grep -F "name='$NIGHTFALL_PACKAGE_NAME'" badging.txt | grep -qF "versionName='$VERSION'"
+          if grep -q application-debuggable badging.txt; then echo "::error::The APK is debuggable"; exit 1; fi
+          unzip -Z1 "$apk" > files.txt
+          for file in libnightfall-xr.android.template_release.arm64.so libnightfall_browser_adblock.so libgodot_android.so; do
+            grep -Fxq "lib/arm64-v8a/$file" files.txt || { echo "::error::$file is missing"; exit 1; }
+          done
+          [ "$(grep -c '^assets/.*\.tflite$' files.txt)" -eq 5 ]
+          "$tools/apksigner" verify --print-certs "$apk" | tee certificate.txt
+          mkdir apk
+          if [ -n "${SIGNED:-}" ]; then
+            grep -qF "$SIGNING_KEY_SHA256" certificate.txt
+            mv "$apk" "apk/Nightfall-Fork-Android-v$VERSION-arm64-v8a.apk"
+            echo "Signed with the fork's key: it updates the installed Nightfall (Fork)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            mv "$apk" "apk/Nightfall-Fork-Android-v$VERSION-test-key.apk"
+            echo "Signed with a one-time key: for testing only, it can't update an installed app." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quest-apk
+          path: apk/*.apk
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.keystore" "$RUNNER_TEMP/release.env"
+
   draft:
     name: Draft release
-    needs: meteor-appimage
+    needs: [meteor-appimage, quest-apk]
     if: github.event_name == 'workflow_dispatch' && inputs.draft_release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -99,19 +265,25 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: meteor-appimage
           path: release
+          merge-multiple: true
 
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          (cd release && rm -f SHA256SUMS.txt && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
           cat > notes.md <<END
-          Nightfall Meteor for Linux, built from $GITHUB_SHA.
+          Nightfall for Quest 3 and Nightfall Meteor for Linux, built from $GITHUB_SHA.
 
-          The depth models and PCVR files are those of the official 0.9.3 release. Their source is in its
-          [source archive](https://github.com/tB0nE/nightfall/releases/download/v0.9.3/Nightfall-Meteor-0.9.3-sources.tar.gz).
+          The Quest app is called Nightfall (Fork) and installs next to the official app.
+
+          The Quest app's Godot engine, the depth models and Meteor's PCVR files are those of the official 0.9.3
+          release. The source of Meteor's files is in its
+          [source archive](https://github.com/tB0nE/nightfall/releases/download/v0.9.3/Nightfall-Meteor-0.9.3-sources.tar.gz),
+          and the engine is Godot 4.7 with the patches in
+          [patches](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/patches).
           END
           gh release create "v$VERSION" release/* --draft --target "$GITHUB_SHA" \
             --title "Nightfall $VERSION" --notes-file notes.md
