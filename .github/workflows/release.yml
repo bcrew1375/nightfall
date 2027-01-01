@@ -1,0 +1,117 @@
+# Builds what a release needs and puts it in a draft, which stays hidden until someone
+# publishes it. Pull requests that change the packaging only test the build.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, e.g. 0.9.3-fork.1
+        required: true
+        type: string
+      draft_release:
+        description: Put the result in a draft release
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - meteor/tools/appimage/**
+      - meteor/tools/build_appimage.sh
+      - meteor/tools/build_ffmpeg_runtime.sh
+      - meteor/tools/release_metadata.py
+      - tools/build_support/fetch_meteor_release_inputs.sh
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERSION: ${{ inputs.version || '0.9.3-test' }}
+
+jobs:
+  meteor-appimage:
+    name: Meteor AppImage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check the version
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || {
+            echo "::error::Not a version: use something like 0.9.3-fork.1"; exit 1; }
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # zsync writes the file that lets update tools download only what changed.
+      - name: Install zsync
+        run: sudo apt-get update && sudo apt-get install --yes zsync
+
+      - name: Get the depth models and PCVR files
+        run: tools/build_support/fetch_meteor_release_inputs.sh "$RUNNER_TEMP/inputs"
+
+      - name: Build
+        env:
+          NIGHTFALL_CONTAINER_ENGINE: docker
+          NIGHTFALL_REPOSITORY: ${{ github.repository }}
+        run: |
+          METEOR_RELEASE_VERSION="$VERSION" METEOR_XR_BUNDLE="$RUNNER_TEMP/inputs/xr-bundle" \
+            bash meteor/tools/build_appimage.sh "$RUNNER_TEMP/inputs/models"
+
+      - name: Check the AppImage
+        run: |
+          cd meteor/target/appimage
+          app="Nightfall-Meteor-$VERSION-x86_64.AppImage"
+          test -s "$app.zsync"
+          grep -aqF "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|latest|" "$app"
+          "./$app" --appimage-extract >/dev/null
+          squashfs-root/AppRun --help
+          grep -aqF "$VERSION" squashfs-root/usr/bin/nightfall-meteor
+          LD_LIBRARY_PATH=squashfs-root/usr/lib ldd squashfs-root/usr/lib/libncnn.so.1 squashfs-root/usr/lib/libavcodec.so.62 > libraries.txt
+          if grep -E "(ncnn|gomp|avutil|dav1d).*not found" libraries.txt; then echo "::error::A bundled library is missing"; exit 1; fi
+          python3 squashfs-root/usr/share/nightfall-meteor/xr-bundle/tools/meteor_xr_runtime.py --check
+          rm -rf squashfs-root libraries.txt
+          sha256sum "$app" "$app.zsync" | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meteor-appimage
+          path: |
+            meteor/target/appimage/Nightfall-Meteor-*.AppImage
+            meteor/target/appimage/Nightfall-Meteor-*.zsync
+            meteor/target/appimage/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    name: Draft release
+    needs: meteor-appimage
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: meteor-appimage
+          path: release
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<END
+          Nightfall Meteor for Linux, built from $GITHUB_SHA.
+
+          The depth models and PCVR files are those of the official 0.9.3 release. Their source is in its
+          [source archive](https://github.com/tB0nE/nightfall/releases/download/v0.9.3/Nightfall-Meteor-0.9.3-sources.tar.gz).
+          END
+          gh release create "v$VERSION" release/* --draft --target "$GITHUB_SHA" \
+            --title "Nightfall $VERSION" --notes-file notes.md

@@ -17,7 +17,10 @@ REPO="$(cd .. && pwd)"
 MODELS="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/nightfall-meteor/models}"
 EDGEPAD=zipdepth_wide_512x288
 EDGEPAD_SMALL=zipdepth_edgepad_256
-VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+# METEOR_RELEASE_VERSION names a release without changing Cargo.toml (see build.rs).
+VERSION="${METEOR_RELEASE_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}"
+# The repository whose releases AppImage update tools look at, and that has this source.
+export NIGHTFALL_REPOSITORY="${NIGHTFALL_REPOSITORY:-tB0nE/nightfall}"
 
 NCNN_VERSION=20260526
 NCNN_ZIP="ncnn-$NCNN_VERSION-ubuntu-2204-shared"
@@ -72,6 +75,7 @@ echo "== Building Meteor in Ubuntu 22.04"
     -v "$OUT/cargo-target:/target" \
     -v "$OUT/cargo-registry:/opt/cargo/registry" \
     -v "$WORK/stage:/stage" \
+    -e METEOR_RELEASE_VERSION="$VERSION" \
     -e NCNN_ZIP="$NCNN_ZIP" -e NCNN_VERSION="$NCNN_VERSION" \
     -e NCNN_SHA256="$NCNN_SHA256" -e NCNN_LICENSE_SHA256="$NCNN_LICENSE_SHA256" \
     "$IMAGE" bash -euo pipefail -c '
@@ -172,7 +176,7 @@ install -m644 "$WORK/stage/libgomp-copyright.txt" "$WORK/stage/GPL-3.txt" "$WORK
     echo
     echo "=========================================================================="
     echo "ZipDepth"
-    cat "$REPO/tools/ZipDepth/LICENSE"
+    cat "$REPO/licences/zipdepth.txt"
     echo
     echo "=========================================================================="
     echo "NVIDIA TensorRT headers"
@@ -214,7 +218,7 @@ echo "$RUNTIME_SHA256  $RUNTIME" | sha256sum -c --quiet
 TARGET="$OUT/Nightfall-Meteor-$VERSION$XR_SUFFIX-x86_64.AppImage"
 rm -f "$TARGET" "$TARGET.zsync"
 (cd "$OUT" && ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --comp zstd --runtime-file "$RUNTIME" \
-    -u "gh-releases-zsync|tB0nE|nightfall|latest|Nightfall-Meteor-*x86_64.AppImage.zsync" \
+    -u "gh-releases-zsync|${NIGHTFALL_REPOSITORY/\//|}|latest|Nightfall-Meteor-*x86_64.AppImage.zsync" \
     "$APPDIR" "$TARGET" >"$WORK/appimagetool.log" 2>&1) || { cat "$WORK/appimagetool.log" >&2; exit 1; }
 
 BYTES=$(stat -c %s "$TARGET")
