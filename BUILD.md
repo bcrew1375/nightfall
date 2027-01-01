@@ -688,6 +688,7 @@ test/run_native_unit_tests.sh
 tools/quality/check_shell_scripts.sh
 python3 tools/quality/check_markdown_links.py
 python3 tools/quality/check_generated_files.py
+(cd meteor && cargo test --locked --no-default-features)
 ```
 
 The runner isolates `user://` data under `/tmp`, supplies a writable log path,

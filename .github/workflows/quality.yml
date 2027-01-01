@@ -52,3 +52,21 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes g++ pkg-config libavcodec-dev libavutil-dev
       - name: Run native unit tests
         run: test/run_native_unit_tests.sh
+
+  meteor:
+    name: Meteor tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: meteor
+    steps:
+      - uses: actions/checkout@v4
+      # The version the AppImage is built with (meteor/tools/appimage/Containerfile).
+      - name: Install pinned Rust
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal --no-self-update
+          rustup override set 1.92.0
+      # Without ONNX Runtime, as the AppImage is built.
+      - name: Run Meteor's tests
+        run: cargo test --locked --no-default-features
