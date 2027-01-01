@@ -7,14 +7,15 @@ new APKs, AppImages, Windows installers or macOS applications automatically.
 
 ## Current Linux pin
 
-Meteor-Vibepollo **0.1.0-preview.6**, tag
-[`meteor-vibepollo-v0.1.0-preview.6`](https://github.com/tB0nE/Vibepollo/releases/tag/meteor-vibepollo-v0.1.0-preview.6),
-adds the paired Host Cursor API. Source commit:
-`805235cf73ee37e5db334aba78b08a933ad84fbb` (Vibepollo 2.0.6 baseline).
+Meteor-Vibepollo **0.1.0-preview.8-gpu.1**, tag
+[`meteor-vibepollo-v0.1.0-preview.8-gpu.1`](https://github.com/bcrew1375/Vibepollo/releases/tag/meteor-vibepollo-v0.1.0-preview.8-gpu.1)
+of [bcrew1375/Vibepollo](https://github.com/bcrew1375/Vibepollo): preview.8, and it opens
+[only the selected GPU](../plans/active/gpu-selection.md). Source commit:
+`836612b8fee0f21eac9768e707da61f26bac34a6`.
 
-- Archive: `Meteor-Vibepollo-0.1.0-preview.6-linux-x86_64.tar.zst`
-- Bytes: `30759727`
-- SHA-256: `b1199a053a9f8512fa4fe0c0cfc325f292fac33d8c514c0a72cf127c6b597b0c`
+- Archive: `Meteor-Vibepollo-0.1.0-preview.8-gpu.1-linux-x86_64.tar.zst`
+- Bytes: `30902504`
+- SHA-256: `6d2da9f2d993d55eaf9f1f4386fdd1d95bdba3981a25691b2c6a74c0d5d07e14`
 - Matching source archive and checksum files accompany the binary.
 - Linux x86_64, glibc 2.35+. Graphics drivers and desktop/audio services are
   provided by the operating system. Do not substitute this package on Windows

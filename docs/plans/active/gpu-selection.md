@@ -1,7 +1,10 @@
 # Keep unselected GPUs free (GPU selection and VFIO)
 
-Status: started 2026-12-31. With both patches and the Intel GPU selected, neither
-process opens an NVIDIA GPU, idle or streaming, and both VMs start. With an NVIDIA
+Status: started 2026-12-31. Since 2027-01-01 Meteor downloads a host with the patch
+(`0.1.0-preview.8-gpu.1`, from [bcrew1375/Vibepollo](https://github.com/bcrew1375/Vibepollo/releases)).
+That release streams on the Intel GPU (one short test; no card was on NVIDIA's
+driver, so it didn't test keeping them free). The results below are from a test build
+of the same change. With both patches and the Intel GPU selected, neither process opens an NVIDIA GPU, idle or streaming, and both VMs start. With an NVIDIA
 GPU selected, only that one is opened, and with `release_idle_gpus` it's given back
 after the stream: tested with each of two cards. Native NVENC doesn't work while the
 desktop is on the Intel GPU; PCVR is still to be tested.
@@ -182,7 +185,9 @@ Nothing changes without an explicit choice. The host part is
 
 ## Building the host for a test
 
-Needs Docker and the host's source:
+The **Meteor host (Linux)** workflow in bcrew1375/Vibepollo builds the release that
+Meteor downloads. Its summary lists the version, size and SHA-256 for
+`meteor/src/host/install.rs`. To build one on a PC instead, with Docker:
 
 ```sh
 git clone --depth 1 --recurse-submodules --shallow-submodules \
@@ -203,8 +208,10 @@ goes back to the managed host.
 ## Left to do
 
 - Not tested: a paused session (it should keep the card), PCVR, native NVENC with
-  the desktop on an NVIDIA GPU, AI 3D from Meteor on the RTX 4060 Ti or the Intel
-  GPU, AMD.
+  the desktop on an NVIDIA GPU, AI 3D from Meteor on the RTX 4060 Ti, AMD.
+- AI 3D with Meteor's depth model on the Intel GPU looked fine in a short test
+  (2027-01-01). Meteor held `renderD128` ×3, against ×1 with an unavailable card
+  chosen. Its speed wasn't measured.
 
 ## Both NVIDIA cards on NVIDIA's driver
 
