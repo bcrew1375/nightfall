@@ -74,7 +74,7 @@ func _test_audio_output() -> void:
 	_check(MeteorClient.audio_output(MeteorClient.parse_info(with_audio.replace('"pc"', '"speakers"'), 47984)) == "", "an unknown choice is ignored")
 	_check(MeteorClient.local_audio_play_mode("headset") == 0, "headset: the host mutes the PC")
 	_check(MeteorClient.local_audio_play_mode("pc") == 1 and MeteorClient.local_audio_play_mode("both") == 1, "PC and both keep the PC playing")
-	_check(MeteorClient.local_audio_play_mode("") == 1, "no choice keeps Moonlight's default")
+	_check(MeteorClient.local_audio_play_mode("") == 1, "an unknown choice keeps Moonlight's default")
 
 func _test_mic_info() -> void:
 	var with_mic := INFO.substr(0, INFO.length() - 1) + ',"mic":{"port":47902,"formats":["pcm_s16le_48k_mono"],' \

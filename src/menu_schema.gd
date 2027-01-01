@@ -237,6 +237,7 @@ static func get_tabs() -> Array:
 					_option(&"_ui_microphone_btn", "Microphone", "Off", "Send the headset microphone to the PC through Nightfall Meteor.", TARGET_SETTINGS, &"toggle_microphone"),
 					_option(&"_ui_surround_btn", "Surround", "Off", "Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.", TARGET_SETTINGS, &"cycle_surround"),
 					_option(&"_ui_audio_output_btn", "Audio Output", "Native", "Compare Native / AudioTrack playback; reconnects. Test with Volume: Normal.", TARGET_SETTINGS, &"cycle_audio_output", OS.get_name() == "Android"),
+					_option(&"_ui_sound_on_pc_btn", "Sound Plays On", "Headset", "Where the sound plays; reconnects. Meteor's tray menu comes first.", TARGET_SETTINGS, &"toggle_sound_on_pc"),
 				],
 			},
 			{

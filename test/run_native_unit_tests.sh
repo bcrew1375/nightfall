@@ -78,6 +78,24 @@ echo "Building meteor_xr_data_bound_test"
   -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
   -lcrypto -o "$BUILD_ROOT/meteor_xr_data_bound_test"
 "$BUILD_ROOT/meteor_xr_data_bound_test"
+echo "Building aaudio_buffer_policy_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/aaudio_buffer_policy_test.cpp" \
+  -I"$PROJECT_ROOT/addons/nightfall-stream/src" \
+  -o "$BUILD_ROOT/aaudio_buffer_policy_test"
+"$BUILD_ROOT/aaudio_buffer_policy_test"
+echo "Building playback_queue_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/playback_queue_test.cpp" \
+  -I"$PROJECT_ROOT/addons/nightfall-stream/src" \
+  -o "$BUILD_ROOT/playback_queue_test"
+"$BUILD_ROOT/playback_queue_test"
+echo "Building playback_watchdog_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/playback_watchdog_test.cpp" \
+  -I"$PROJECT_ROOT/addons/nightfall-stream/src" \
+  -o "$BUILD_ROOT/playback_watchdog_test"
+"$BUILD_ROOT/playback_watchdog_test"
 echo "Building virtual_surround_test"
 "$CXX" -std=c++17 -Wall -Wextra -Werror \
   "$PROJECT_ROOT/test/virtual_surround_test.cpp" \

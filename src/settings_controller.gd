@@ -1827,6 +1827,16 @@ func set_audio_output(value: int):
 	if main.is_streaming:
 		_schedule_stream_restart()
 
+func get_sound_on_pc_label() -> String:
+	return "Headset + PC" if main.settings.sound_on_pc else "Headset"
+
+func toggle_sound_on_pc():
+	main.settings.sound_on_pc = not main.settings.sound_on_pc
+	_save_setting(main._ui_sound_on_pc_btn, get_sound_on_pc_label())
+	# The host is told when the stream starts. Meteor's own choice comes first.
+	if main.is_streaming and not main.stream_manager.meteor_chooses_audio():
+		_schedule_stream_restart()
+
 func get_surround_label() -> String:
 	var idx := SettingsPersistence.SURROUND_CHANNELS.find(main.settings.surround_channels)
 	return SettingsPersistence.SURROUND_LABELS[maxi(idx, 0)]
@@ -1866,6 +1876,14 @@ func apply_audio_boost():
 			audio.set_muted(main.stream_manager.audio_muted())
 		if OS.get_name() == "Android" and audio.has_method("set_android_output"):
 			audio.set_android_output(main.settings.android_audio_output)
+
+# Older native builds lack set_app_paused.
+func set_audio_app_paused(paused: bool) -> void:
+	if not (main.stream_backend and main.stream_backend._v2):
+		return
+	var audio = main.stream_backend._v2.get_audio_renderer()
+	if audio and audio.has_method("set_app_paused"):
+		audio.set_app_paused(paused)
 
 # USB Link (docs/plans/active/usb-link-streaming.md) - requests Horizon OS
 # 2.5+'s TRANSPORT_USB network so streaming can use the USB-C cable instead

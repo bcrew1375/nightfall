@@ -557,6 +557,7 @@ var _ui_quick_start_btn: Button
 var _ui_audio_boost_btn: Button
 var _ui_audio_output_btn: Button
 var _ui_surround_btn: Button
+var _ui_sound_on_pc_btn: Button
 var _ui_usb_link_btn: Button
 var _ui_hdr_btn: Button
 var _ui_multipath_btn: Button
@@ -3199,11 +3200,15 @@ func _notification(what):
 			xr_interaction.set_application_suspended(true)
 		if meteor_microphone:
 			meteor_microphone.set_paused(true)
+		if settings_controller:
+			settings_controller.set_audio_app_paused(true)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		if welcome_screen: welcome_screen.resume_auto_xr()
 		pcvr_test.set_application_paused(false)
 		if meteor_microphone:
 			meteor_microphone.set_paused(false)
+		if settings_controller:
+			settings_controller.set_audio_app_paused(false)
 		if xr_interaction:
 			xr_interaction.set_application_suspended(false)
 		_schedule_xr_surface_refresh("application resumed")

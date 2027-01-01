@@ -29,6 +29,7 @@ public:
     void decode_and_play_sample(const char *sample_data, int sample_length);
     void play_local_pcm(const float *data, size_t frames);
     void set_muted(bool muted);
+    void set_app_paused(bool paused);
     // The screen's direction from the head (radians, positive right), so 5.1/7.1
     // speakers stay at the screen as the head turns.
     void set_screen_azimuth(float radians);
@@ -75,6 +76,7 @@ private:
     std::atomic<float> volume_boost_db_{0.0f};
     std::atomic<float> volume_gain_{1.0f};
     std::atomic<int> android_output_{0};
+    std::atomic<bool> app_paused_{false};
     // 5.1/7.1 streams play as speakers around the screen (virtual_surround.h).
     nightfall::VirtualSurround surround_;
     double decoded_energy_[2] = {}, output_energy_[2] = {};

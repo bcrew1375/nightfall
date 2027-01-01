@@ -281,7 +281,7 @@ static func depth_info(info: Dictionary) -> Dictionary:
 
 ## Advisory process liveness. Paired host requests still establish actual readiness.
 ## Where Meteor says a stream's sound plays: "headset", "pc" or "both". ""
-## when the host doesn't say, which plays on both (Moonlight's own default).
+## when the host doesn't say: then the Sound Plays On setting decides.
 const AUDIO_OUTPUTS := ["headset", "pc", "both"]
 
 static func audio_output(info: Dictionary) -> String:

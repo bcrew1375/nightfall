@@ -23,7 +23,7 @@ public:
     size_t read_available() const {
         size_t w = write_pos_.load(std::memory_order_acquire);
         size_t r = read_pos_.load(std::memory_order_relaxed);
-        return (w >= r) ? (w - r) : (buffer_.size() - 1 - r + w);
+        return (w >= r) ? (w - r) : (buffer_.size() - r + w);
     }
 
     size_t write(const T *data, size_t count) {
@@ -47,7 +47,7 @@ public:
     size_t read(T *data, size_t count) {
         size_t r = read_pos_.load(std::memory_order_relaxed);
         size_t w = write_pos_.load(std::memory_order_acquire);
-        size_t avail = (w >= r) ? (w - r) : (buffer_.size() - 1 - r + w);
+        size_t avail = (w >= r) ? (w - r) : (buffer_.size() - r + w);
         size_t to_read = (count < avail) ? count : avail;
 
         size_t first = (to_read < buffer_.size() - r) ? to_read : buffer_.size() - r;
@@ -70,7 +70,7 @@ public:
     size_t discard(size_t count) {
         size_t r = read_pos_.load(std::memory_order_relaxed);
         size_t w = write_pos_.load(std::memory_order_acquire);
-        size_t avail = (w >= r) ? (w - r) : (buffer_.size() - 1 - r + w);
+        size_t avail = (w >= r) ? (w - r) : (buffer_.size() - r + w);
         size_t to_discard = (count < avail) ? count : avail;
         size_t new_r = (r + to_discard) % buffer_.size();
         read_pos_.store(new_r, std::memory_order_release);
