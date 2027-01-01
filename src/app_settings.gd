@@ -80,7 +80,7 @@ var screen_key_mode: int = 0
 var screen_key_tolerance: int = 1
 ## CRT look on the main screen: 0 off, 1 normal (TV-sized lines), 2 fine (monitor-sized lines).
 var screen_crt_mode: int = 0
-## ScreenImageOptions.COLOUR_LABELS: 0 accurate, 1 vivid, 2 extra vivid.
+## ScreenImageOptions.COLOUR_LABELS: 0 accurate, 1 vivid, 2 vivid cool, 3 extra vivid.
 var screen_colours: int = 0
 ## Averages a desktop down when it has more pixels than the headset shows it with.
 var text_smoothing: bool = true

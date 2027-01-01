@@ -55,7 +55,8 @@ made for Rec.709. Naming a wider standard makes the headset show them richer.
 | Choice | Standard | |
 |---|---|---|
 | Accurate (default) | Rec.709 | Closest to the PC |
-| Vivid | Quest | What Virtual Desktop uses. Its white is slightly cooler |
+| Vivid | P3 | Richer, with the same white |
+| Vivid Cool | Quest | What Virtual Desktop uses. Its white is slightly bluer (D75 instead of D65) |
 | Extra Vivid | Rec.2020 | What Virtual Desktop uses with "Increase color vibrance" on |
 
 It applies to everything Nightfall draws, menus included, and does nothing where the

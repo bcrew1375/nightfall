@@ -11,10 +11,11 @@ const TOLERANCE_LABELS := ["Low", "Medium", "High"]
 const CRT_LABELS := ["Off", "Normal", "Fine"]
 ## Which colour standard the headset is told the picture uses. The pixels are
 ## always Rec.709; naming a wider one makes the headset stretch the colours.
-## Virtual Desktop uses Quest, and Rec.2020 for its "color vibrance".
-const COLOUR_LABELS := ["Accurate", "Vivid", "Extra Vivid"]
-## OpenXRFbColorSpaceExtension: Rec.709, Quest, Rec.2020.
-const COLOUR_SPACES := [3, 6, 2]
+## Virtual Desktop uses Quest, whose white is bluer, and Rec.2020 for its
+## "color vibrance".
+const COLOUR_LABELS := ["Accurate", "Vivid", "Vivid Cool", "Extra Vivid"]
+## OpenXRFbColorSpaceExtension: Rec.709, P3, Quest, Rec.2020.
+const COLOUR_SPACES := [3, 7, 6, 2]
 
 static func crop_region(size: Vector2i, mode: int) -> Vector4:
 	var result := Vector4(0, 0, 1, 1)

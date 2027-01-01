@@ -209,7 +209,7 @@ static func get_tabs() -> Array:
 				"options": [
 					_option(&"_ui_grid_spacing_btn", "Grid Spacing", "10 cm", "Grid point spacing. Slow drags and resizes snap to it.", TARGET_UI, &"open_grid_spacing_popup"),
 					_option(&"_ui_text_smoothing_btn", "Text Smoothing", "On", "Steady small text on a 2D desktop that is shown smaller than it is.", TARGET_SETTINGS, &"toggle_text_smoothing"),
-					_option(&"_ui_colours_btn", "Colours", "Accurate", "Accurate matches the PC. Vivid and Extra Vivid make colours richer.", TARGET_SETTINGS, &"cycle_screen_colours"),
+					_option(&"_ui_colours_btn", "Colours", "Accurate", "Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.", TARGET_SETTINGS, &"cycle_screen_colours"),
 				],
 			},
 			{

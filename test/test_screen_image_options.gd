@@ -56,7 +56,7 @@ func _init():
 	config.set_value("screen", "crt_mode", 9)
 	config.set_value("screen", "colours", 9)
 	SettingsPersistence.read_app(config, loaded, true, [0])
-	assert(loaded.screen_crt_mode == ScreenImageOptions.CRT_LABELS.size() - 1 and loaded.screen_colours == 2)
+	assert(loaded.screen_crt_mode == ScreenImageOptions.CRT_LABELS.size() - 1 and loaded.screen_colours == 3)
 	loaded.reset_display()
 	assert(loaded.screen_crop_mode == ScreenImageOptions.AUTO_MODE and loaded.screen_key_mode == 0 and loaded.screen_key_tolerance == 1)
 	# Moving the tracking origin up a floor and rotating it must not move
@@ -89,18 +89,18 @@ func _init():
 	assert(space.asked.is_empty())
 	owner.settings.screen_colours = 1
 	for frame in 3: options.apply_colours(space)
-	assert(space.asked == [6])
+	assert(space.asked == [7])
 	space.current = 3
 	options.apply_colours(space)
-	assert(space.asked == [6, 6])
+	assert(space.asked == [7, 7])
 	space.refuses = true
 	owner.settings.screen_colours = 2
 	for frame in 3: options.apply_colours(space)
-	assert(space.asked == [6, 6, 2] and space.current == 6)
+	assert(space.asked == [7, 7, 6] and space.current == 7)
 	space.enabled = false
 	owner.settings.screen_colours = 0
 	options.apply_colours(space)
-	assert(space.asked == [6, 6, 2])
+	assert(space.asked == [7, 7, 6])
 	assert(options.crop_for(screen).is_equal_approx(Vector4(0.125, 0, 0.75, 1)))
 	owner.layout.source = &"host_manifest"
 	assert(options.crop_for(screen) == Vector4(0, 0, 1, 1))
