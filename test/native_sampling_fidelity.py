@@ -361,6 +361,62 @@ def bezel_edge(narrow, wide, ratio):
     return [hard, left, top], outside, inside
 
 
+def hdr_lut():
+    """The renderer's own three rows: PQ and HLG to light (1 = 203 nits), light to sRGB."""
+    def pq(e):
+        p = e ** (1 / 78.84375)
+        return (max(p - .8359375, 0) / (18.8515625 - 18.6875 * p)) ** (1 / .1593017578125) / .0203
+    def hlg(e):
+        a = .17883277
+        scene = e * e / 3 if e < .5 else (math.exp((e - .5 + a * math.log(4 * a)) / a) + 1 - 4 * a) / 12
+        return scene ** 1.2 / .203
+    def srgb(c):
+        c = min(max(c, 0), 1)
+        return c * 12.92 if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055
+    return pq, hlg, srgb
+
+
+def hdr_conversion(program):
+    """10-bit HDR against the same conversion without tables, of 255: every grey,
+    then ramps of strong BT.709 and BT.2020 colours."""
+    *decode, encode = curves = hdr_lut()
+    lut = C.c_uint()
+    gl.glGenTextures(1, C.byref(lut))
+    gl.glActiveTexture(0x84C3)
+    gl.glBindTexture(TEX_2D, lut)
+    data = struct.pack('768f', *[curve(x / 255) for curve in curves for x in range(256)])
+    gl.glTexImage2D(TEX_2D, 0, 0x822E, 256, 3, 0, 0x1903, 0x1406, data)
+    for param in (0x2801, 0x2800):
+        gl.glTexParameteri(TEX_2D, param, 0x2600)
+    strong = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (.8, .55, .3), (.5, .9, .6), (.45, .3, .9)]
+    codes = [(x, x, x) for x in range(1024)] + [tuple(round(c * x) for c in colour)
+                                                for colour in strong for x in range(0, 1024, 8)]
+    worst = []
+    for transfer, light in enumerate(decode, 1):
+        source = C.c_uint()
+        gl.glGenTextures(1, C.byref(source))
+        gl.glActiveTexture(0x84C0)
+        gl.glBindTexture(TEX_2D, source)
+        packed = struct.pack(f'{len(codes)}I', *[r | g << 10 | b << 20 | 3 << 30 for r, g, b in codes])
+        gl.glTexImage2D(TEX_2D, 0, 0x8059, len(codes), 1, 0, RGBA, 0x8368, packed)
+        for param in (0x2801, 0x2800):
+            gl.glTexParameteri(TEX_2D, param, 0x2600)
+        got = draw(program, (len(codes), 1), u_colorTransfer=transfer, u_sourceSize=(float(len(codes)), 1.))[0]
+        gl.glDeleteTextures(1, C.byref(source))
+        errors = []
+        for code, pixel in zip(codes, got):
+            r, g, b = (light(c / 1023) for c in code)
+            rgb = (1.6604910 * r - .5876411 * g - .0728499 * b, -.1245505 * r + 1.1328999 * g - .0083494 * b,
+                   -.0181508 * r - .1005789 * g + 1.1187297 * b)
+            scale = 1 / (1 + max(.2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2], 0))
+            errors.append(max(abs(encode(c * scale) * 255 - p) for c, p in zip(rgb, pixel)))
+        greys = [pixel[1] for pixel in got[:1024]]
+        worst.append((round(max(errors[:1024]), 2), round(max(errors[1024:]), 2),
+                      max(b - a for a, b in zip(greys, greys[1:])), min(b - a for a, b in zip(greys, greys[1:]))))
+    gl.glDeleteTextures(1, C.byref(lut))
+    return worst
+
+
 def split_frame(vertical, external):
     """A 64x64 frame, red in its left (or top) half and green in the other."""
     pixels = b''.join(bytes(RED if (y if vertical else x) < 32 else GREEN) for y in range(64) for x in range(64))
@@ -404,6 +460,13 @@ def run():
         compile_program(shader_source('FRAGMENT_SRC'), base + picture + '#define NIGHTFALL_CRT 1\n')
         hdr = compile_program(shader_source('HDR_FRAGMENT_SRC'), base)
         if not external:
+            for name, (grey, strong, step, back) in zip(('pq', 'hlg'), hdr_conversion(hdr)):
+                metrics[f'hdr_{name}_grey_strong_step'] = [grey, strong, step]
+                # Over 1 level between neighbouring 10-bit greys would show as a band.
+                if grey > 1.5 or strong > 4 or step > 1 or back < 0:
+                    failures.append(f'{name} conversion: grey {grey}, strong {strong}, steps {back} to {step}')
+            gl.glActiveTexture(0x84C3)
+            gl.glBindTexture(TEX_2D, lut)
             gaps = fast_path_error(plain, compile_program(shader_source('SHRINK_FRAGMENT_SRC'), ''))
             metrics['fast_shrink_gap'] = gaps  # median and 99th percentile, of 255
             if gaps[0] > 2 or gaps[1] > 12:

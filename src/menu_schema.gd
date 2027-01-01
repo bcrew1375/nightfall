@@ -91,7 +91,7 @@ static func get_tabs() -> Array:
 				"node_name": &"StreamRow2",
 				"options": [
 					_option(&"_ui_codec_btn", "Codec", "HEVC", "Choose the video codec. H.264+ enables a higher bitrate range.", TARGET_SETTINGS, &"cycle_codec"),
-					_option(&"_ui_hdr_btn", "HDR", "Off", "Request HDR when the host display uses it; tone-mapped for the headset.", TARGET_SETTINGS, &"toggle_hdr", OS.get_name() == "Android"),
+					_option(&"_ui_hdr_btn", "HDR", "Off", "HDR if the PC display uses it, otherwise smoother dark shades (10-bit).", TARGET_SETTINGS, &"toggle_hdr", OS.get_name() == "Android"),
 					_option(&"_ui_audio_boost_btn", "Volume", "Normal", "Boost quiet stream audio. Loud peaks are softly limited to avoid clipping.", TARGET_SETTINGS, &"cycle_audio_boost"),
 					# One network slot: USB Link exists on Android; Multipath where a
 					# second network is configured (NF_MULTIPATH_REMOTE, Linux headsets).

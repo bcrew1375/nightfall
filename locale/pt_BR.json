@@ -228,7 +228,7 @@
 	"Pair": "Parear",
 	"Enter PIN on Host": "Digite o PIN no host",
 	"HDR": "HDR",
-	"Request HDR when the host display uses it; tone-mapped for the headset.": "Solicita HDR quando a tela do host o usa; ajustado para o headset.",
+	"HDR if the PC display uses it, otherwise smoother dark shades (10-bit).": "HDR se a tela do PC usar; senão, tons escuros mais suaves (10 bits).",
 	"About": "Sobre",
 	"Licences": "Licenças",
 	"Show the licences of Nightfall and the software it includes.": "Mostra as licenças do Nightfall e do software incluído.",

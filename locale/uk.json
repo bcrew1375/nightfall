@@ -228,7 +228,7 @@
 	"Pair": "Спарувати",
 	"Enter PIN on Host": "Введіть PIN на хості",
 	"HDR": "HDR",
-	"Request HDR when the host display uses it; tone-mapped for the headset.": "Запит HDR, коли його використовує екран хоста; адаптується для шолома.",
+	"HDR if the PC display uses it, otherwise smoother dark shades (10-bit).": "HDR, якщо його використовує екран ПК, інакше плавніші темні тони (10 біт).",
 	"About": "Про програму",
 	"Licences": "Ліцензії",
 	"Show the licences of Nightfall and the software it includes.": "Показати ліцензії Nightfall і програм, які він містить.",

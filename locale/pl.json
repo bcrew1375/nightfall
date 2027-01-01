@@ -228,7 +228,7 @@
 	"Pair": "Sparuj",
 	"Enter PIN on Host": "Wpisz PIN na hoście",
 	"HDR": "HDR",
-	"Request HDR when the host display uses it; tone-mapped for the headset.": "Żądaj HDR, gdy ekran hosta go używa; dopasowane do gogli.",
+	"HDR if the PC display uses it, otherwise smoother dark shades (10-bit).": "HDR, gdy używa go ekran PC; w innym razie gładsze ciemne odcienie (10 bitów).",
 	"About": "O aplikacji",
 	"Licences": "Licencje",
 	"Show the licences of Nightfall and the software it includes.": "Pokaż licencje Nightfall i dołączonego oprogramowania.",
