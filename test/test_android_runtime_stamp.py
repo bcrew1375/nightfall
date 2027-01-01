@@ -47,6 +47,25 @@ class RuntimeStampTests(unittest.TestCase):
         (self.root / "godot-patches.sha256").write_text("sources updated")
         self.assertFalse(self.valid())
 
+    def use_release_engine(self):
+        """Pretend the fixture, with no stamp, is the pinned release engine."""
+        self.stamp.unlink()
+        pin = self.run_shell('sha256sum "$3" | cut -d" " -f1', check=True).stdout.strip()
+        return f'NIGHTFALL_RELEASE_ENGINE_SHA256={pin}; nightfall_validate_runtime_build "$2" "$3"'
+
+    def test_release_engine_is_accepted_for_the_same_patches(self):
+        self.assertEqual(self.run_shell(self.use_release_engine()).returncode, 0)
+
+    def test_release_engine_is_rejected_once_a_patch_changes(self):
+        check = self.use_release_engine()
+        patch = self.root / "patches/godot-4.7-ahb.patch"
+        patch.write_text(patch.read_text() + "\nupdated patch\n")
+        self.assertNotEqual(self.run_shell(check).returncode, 0)
+
+    def test_release_engine_is_rejected_for_another_godot(self):
+        check = self.use_release_engine()
+        self.assertNotEqual(self.run_shell("NIGHTFALL_PINNED_GODOT_COMMIT=other; " + check).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

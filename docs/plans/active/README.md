@@ -38,6 +38,7 @@ here does not mean its entire original implementation is unfinished.
 
 These are choices for later prioritization, not release blockers:
 
+- [Move the Quest app to standard Godot](standard-godot.md)
 - [Tethered Linux headsets](pc-vr-headsets-linux.md)
 - [Physical keyboard overlay](physical-keyboard-overlay.md)
 - [Equirectangular SBS video](equirect-sbs-vr-video.md)

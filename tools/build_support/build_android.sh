@@ -95,6 +95,7 @@ PATCHED_GODOT_RUNTIME="${NIGHTFALL_GODOT_ANDROID_RUNTIME:-$NATIVE_XR_CACHE/templ
 if [ ! -f "$PATCHED_GODOT_RUNTIME" ]; then
   echo "Error: patched Godot Android runtime not found at $PATCHED_GODOT_RUNTIME"
   echo "Run tools/build_support/bootstrap_native_xr.sh first."
+  echo "Or, for a release build, use the official release's engine: tools/build_support/fetch_release_engine.sh"
   exit 1
 fi
 if ! nightfall_validate_runtime_build "$SCRIPT_DIR" "$PATCHED_GODOT_RUNTIME"; then
@@ -140,6 +141,23 @@ sed -i \
   -e "s|^version/code=.*|version/code=$NIGHTFALL_VERSION_CODE|" \
   -e "s|^version/name=.*|version/name=\"$NIGHTFALL_VERSION_NAME\"|" \
   "$CONFIG"
+# Lets an optimized build replace an app installed under another package name.
+# Android also needs it signed with that app's key.
+if [ -n "${NIGHTFALL_PACKAGE_NAME:-}" ]; then
+  if [[ ! "$NIGHTFALL_PACKAGE_NAME" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]]; then
+    echo "Error: NIGHTFALL_PACKAGE_NAME '$NIGHTFALL_PACKAGE_NAME' is not a package name" >&2
+    exit 1
+  fi
+  sed -i "s|^package/unique_name=.*|package/unique_name=\"$NIGHTFALL_PACKAGE_NAME\"|" "$CONFIG"
+fi
+# The name shown in the headset's app library.
+if [ -n "${NIGHTFALL_APP_NAME:-}" ]; then
+  if [[ ! "$NIGHTFALL_APP_NAME" =~ ^[A-Za-z0-9\ ().-]+$ ]]; then
+    echo "Error: NIGHTFALL_APP_NAME may only use letters, numbers, spaces and ().-" >&2
+    exit 1
+  fi
+  sed -i "s|^package/name=.*|package/name=\"$NIGHTFALL_APP_NAME\"|" "$CONFIG"
+fi
 
 # Explicit export feature: release-signed DEV APKs are not debug builds, and
 # Android Java plugins may not yet be available during provider registration.

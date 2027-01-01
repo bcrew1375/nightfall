@@ -42,6 +42,8 @@ nightfall_version_code() {
 # their build number from NIGHTFALL_BUILD_NUMBER (default 0); dev and debug
 # builds use 0, or NIGHTFALL_DEV_BUILD_NUMBER when set: a dev build has to sit
 # above a store build of the same version to install over it in place.
+# NIGHTFALL_DEV_VERSION replaces the last release's version, for a checkout
+# without release tags (a fork).
 nightfall_resolve_version() {
   local kind="$1" root="$2" version suffix
   case "$kind" in
@@ -59,7 +61,7 @@ nightfall_resolve_version() {
       NIGHTFALL_VERSION_NAME="$version"
       ;;
     dev | debug)
-      version="$(git -C "$root" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || echo v0.0.0)"
+      version="${NIGHTFALL_DEV_VERSION:-$(git -C "$root" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || echo v0.0.0)}"
       version="${version#v}"
       suffix="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)"
       if ! git -C "$root" diff --quiet HEAD -- 2>/dev/null; then

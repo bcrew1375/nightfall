@@ -138,6 +138,37 @@ the binary hash. Updating sources or the source patch stamp alone does not
 certify an older cached binary. Rebuild through bootstrap if export reports a
 stale runtime; do not copy or fabricate a build stamp.
 
+For a release build you can skip compiling Godot and use the engine from the
+official release instead:
+
+```bash
+tools/build_support/fetch_release_engine.sh build/release-engine
+NIGHTFALL_GODOT_ANDROID_RUNTIME="$PWD/build/release-engine/libgodot_android.so" ./build.sh --release --version X.Y.Z
+```
+
+It's accepted by checksum, without a stamp, and only while the Godot commit and
+patches are the ones that release was built from. After changing them, compile
+the engine. `nightfall-xr` still needs the godot-cpp bindings from the bootstrap.
+
+On a fresh checkout, `prepare_android_release.sh` does this and everything else a
+release build needs: the depth models, the Meta OpenXR add-on, the bindings and
+the streaming library. It doesn't compile Godot.
+
+```bash
+tools/build_support/prepare_android_release.sh build/release-inputs
+source build/release-inputs/build.env
+./build.sh --release --version X.Y.Z
+```
+
+The [Release workflow](.github/workflows/release.yml) builds the fork's APK this
+way. To update an installed app, it needs that app's signing key in the
+repository secret `NIGHTFALL_KEYSTORE_BASE64`. `-fork.1` gets Android build number
+10, `-fork.2` gets 20 and so on, so each release updates the one before.
+
+`NIGHTFALL_PACKAGE_NAME` sets a release build's package name, for example to
+update an installed debug build. It must be signed with that app's key.
+`NIGHTFALL_APP_NAME` sets the name shown in the headset's app library.
+
 The inputs are recorded in
 `tools/build_support/native_xr_versions.sh`. The current pins are Godot
 `5b4e0cb0fd279832bbdd69fed5354d4e5ad26f88` (4.7 stable), godot-cpp
