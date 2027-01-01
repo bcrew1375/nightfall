@@ -3,12 +3,12 @@
 Status: started 2026-12-31. Since 2027-01-01 Meteor downloads a host with the patch
 (`0.1.0-preview.8-gpu.1`, from [bcrew1375/Vibepollo](https://github.com/bcrew1375/Vibepollo/releases)).
 That release streams on the Intel GPU (one short test). With both cards on NVIDIA's
-driver and Intel selected, it and Meteor held only `renderD128` (one check, 2027-01-01;
-no VM was started). The results below are from a test build
+driver and Intel selected, it and Meteor held only `renderD128`, and both VMs started
+during a stream of two 1440p screens that stayed at 118–120 fps (2027-01-01). The results below are from a test build
 of the same change. With both patches and the Intel GPU selected, neither process opens an NVIDIA GPU, idle or streaming, and both VMs start. With an NVIDIA
 GPU selected, only that one is opened, and with `release_idle_gpus` it's given back
 after the stream: tested with each of two cards. Native NVENC doesn't work while the
-desktop is on the Intel GPU; PCVR is still to be tested.
+desktop is on the Intel GPU. PCVR opens every free NVIDIA GPU while a game runs (see PCVR).
 
 Decided 2027-01-01: streaming should use the GPU that KDE draws the desktop on.
 Encoding on another one isn't worked on further (see Limits).
@@ -218,11 +218,40 @@ goes back to the managed host.
 
 ## Left to do
 
-- Not tested: a paused session (it should keep the card), PCVR, native NVENC with
-  the desktop on an NVIDIA GPU, AI 3D from Meteor on the RTX 4060 Ti, AMD.
+- Not tested: a paused session (it should keep the card), native NVENC with
+  the desktop on an NVIDIA GPU, AI 3D from Meteor on the RTX 4060 Ti, AMD (no such
+  GPU on the test PC), PCVR with a real game and the headset.
+- PCVR doesn't keep the unused NVIDIA card closed, and has no setting to choose one.
 - AI 3D with Meteor's depth model on the Intel GPU looked fine in a short test
   (2027-01-01). Meteor held `renderD128` ×3, against ×1 with an unavailable card
-  chosen. Its speed wasn't measured.
+  chosen.
+- It's slow there. With two 1440p screens at 120 fps captured and encoded on the same
+  Intel UHD 770 (2027-01-01), Meteor sent 6–7 depth maps a second, each 170–260 ms after
+  its frame. The headset's own model ran at 20 a second (36–39 ms each), so it's the
+  better choice in this setup.
+- In that test Meteor's depth stopped after at least 20 s, and the headset changed to its own model
+  0.4 s later. The cause is unknown. The user had changed nothing. It was 10 s after the RTX 4060 Ti went to
+  its VM and 4 s before the RTX 3060 did. Meteor's log wasn't checked.
+
+## PCVR
+
+PCVR needs an NVIDIA or AMD GPU; it can't use the Intel one, and the GPU selection
+doesn't cover it. Measured with `verify.py pcvr --encoders nvenc` (hello_xr, no headset;
+installed runtime 69afc0b2, 2027-01-01), sampling the device files of the programs it
+starts. All three runs passed:
+
+| Cards on NVIDIA's driver | Opened | Encoded on | Held 3 s after it |
+|---|---|---|---|
+| RTX 3060 | RTX 3060 | RTX 3060 | nothing |
+| RTX 3060; the other one returned during the run | RTX 3060 | RTX 3060 | nothing |
+| both | both | RTX 4060 Ti | nothing |
+
+So PCVR works with the other card in a VM. Started with both free, it blocks both
+until it ends, so a VM that should run alongside must be started first. Meteor checks for a GPU once per headset
+connection, so the headset has to reconnect after a card was freed (from the source).
+
+The check needs `c++`, `rustc`, the folder `.build-cache/meteor-xr`, and hello_xr
+(`tools/build_support/build_hello_xr_probe.sh`).
 
 ## Both NVIDIA cards on NVIDIA's driver
 
