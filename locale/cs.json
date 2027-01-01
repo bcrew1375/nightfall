@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "Tato místnost je větší než 64 MB.",
 	"Not enough space on the headset.": "V headsetu není dost místa.",
 	"This room is no longer on the website.": "Tato místnost už na webu není.",
-	"The download failed. Try again.": "Stahování selhalo. Zkuste to znovu."
+	"The download failed. Try again.": "Stahování selhalo. Zkuste to znovu.",
+	"Colours": "Barvy",
+	"Accurate": "Přesné",
+	"Vivid": "Živé",
+	"Extra Vivid": "Extra živé",
+	"Vivid Cool": "Živé studené",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "Přesné odpovídají počítači. Ostatní barvy zvýrazní, Živé studené i do modra."
 }

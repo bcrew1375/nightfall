@@ -13,6 +13,18 @@ class FakeMain:
 	var primary_screen: VRScreen
 	func primary_media_size() -> Vector2i: return Vector2i(2560, 1080)
 
+class FakeColourSpace:
+	extends RefCounted
+	var enabled := true
+	var refuses := false
+	var current := 0
+	var asked := []
+	func is_enabled() -> bool: return enabled
+	func get_color_space() -> int: return current
+	func set_color_space(value: int) -> void:
+		asked.append(value)
+		if not refuses: current = value
+
 func _init():
 	var wide := ScreenImageOptions.crop_region(Vector2i(1920, 1080), 1)
 	assert(wide.is_equal_approx(Vector4(0, 5.0 / 42.0, 1, 16.0 / 21.0)))
@@ -24,25 +36,27 @@ func _init():
 	assert(ScreenImageOptions.crop_region(Vector2i.ZERO, 1) == Vector4(0, 0, 1, 1))
 	assert(ScreenImageOptions.crop_region(Vector2i(1920,1080), 0) == Vector4(0, 0, 1, 1))
 	var settings := AppSettings.new()
-	assert(settings.screen_crop_mode == ScreenImageOptions.AUTO_MODE and settings.screen_key_mode == 0 and settings.screen_crt_mode == 0)
+	assert(settings.screen_crop_mode == ScreenImageOptions.AUTO_MODE and settings.screen_key_mode == 0 and settings.screen_crt_mode == 0 and settings.screen_colours == 0)
 	settings.screen_crop_mode = 2
 	settings.screen_key_mode = 1
 	settings.screen_key_tolerance = 2
 	settings.screen_host_background = true
 	settings.screen_crt_mode = 2
+	settings.screen_colours = 1
 	var config := ConfigFile.new()
 	SettingsPersistence.write_app(config, settings)
 	var loaded := AppSettings.new()
 	SettingsPersistence.read_app(config, loaded, true, [0])
 	assert(loaded.screen_host_background)
-	assert(loaded.screen_crt_mode == 2)
+	assert(loaded.screen_crt_mode == 2 and loaded.screen_colours == 1)
 	assert(loaded.screen_crop_mode == 2 and loaded.screen_key_mode == 1 and loaded.screen_key_tolerance == 2)
 	loaded.reset_display()
-	assert(not loaded.screen_host_background and loaded.screen_crt_mode == 0)
+	assert(not loaded.screen_host_background and loaded.screen_crt_mode == 0 and loaded.screen_colours == 0)
 	# An out-of-range saved CRT mode falls back into range.
 	config.set_value("screen", "crt_mode", 9)
+	config.set_value("screen", "colours", 9)
 	SettingsPersistence.read_app(config, loaded, true, [0])
-	assert(loaded.screen_crt_mode == ScreenImageOptions.CRT_LABELS.size() - 1)
+	assert(loaded.screen_crt_mode == ScreenImageOptions.CRT_LABELS.size() - 1 and loaded.screen_colours == 3)
 	loaded.reset_display()
 	assert(loaded.screen_crop_mode == ScreenImageOptions.AUTO_MODE and loaded.screen_key_mode == 0 and loaded.screen_key_tolerance == 1)
 	# Moving the tracking origin up a floor and rotating it must not move
@@ -62,6 +76,31 @@ func _init():
 	screen.monitor.frame_rect = Rect2i(0, 0, 1920, 1080)
 	owner.settings.screen_crop_mode = 3
 	var options := ScreenImageOptions.new(owner)
+	# The colour standard: nothing before the session is ready or while it is
+	# already right, once per change, again after a new session, and a refusal
+	# isn't retried every frame.
+	var space := FakeColourSpace.new()
+	owner.settings.screen_colours = 1
+	options.apply_colours(space)
+	assert(space.asked.is_empty())
+	space.current = 3
+	owner.settings.screen_colours = 0
+	options.apply_colours(space)
+	assert(space.asked.is_empty())
+	owner.settings.screen_colours = 1
+	for frame in 3: options.apply_colours(space)
+	assert(space.asked == [7])
+	space.current = 3
+	options.apply_colours(space)
+	assert(space.asked == [7, 7])
+	space.refuses = true
+	owner.settings.screen_colours = 2
+	for frame in 3: options.apply_colours(space)
+	assert(space.asked == [7, 7, 6] and space.current == 7)
+	space.enabled = false
+	owner.settings.screen_colours = 0
+	options.apply_colours(space)
+	assert(space.asked == [7, 7, 6])
 	assert(options.crop_for(screen).is_equal_approx(Vector4(0.125, 0, 0.75, 1)))
 	owner.layout.source = &"host_manifest"
 	assert(options.crop_for(screen) == Vector4(0, 0, 1, 1))

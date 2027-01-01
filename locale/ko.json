@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "이 룸은 64MB보다 큽니다.",
 	"Not enough space on the headset.": "헤드셋 저장 공간이 부족합니다.",
 	"This room is no longer on the website.": "이 룸은 더 이상 웹사이트에 없습니다.",
-	"The download failed. Try again.": "다운로드에 실패했습니다. 다시 시도하세요."
+	"The download failed. Try again.": "다운로드에 실패했습니다. 다시 시도하세요.",
+	"Colours": "색감",
+	"Accurate": "정확하게",
+	"Vivid": "선명하게",
+	"Extra Vivid": "더 선명하게",
+	"Vivid Cool": "선명하고 차갑게",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "'정확하게'는 PC와 같은 색입니다. 나머지는 더 진하고, '차갑게'는 더 푸릅니다."
 }

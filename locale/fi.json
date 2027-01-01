@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "Huone on yli 64 Mt.",
 	"Not enough space on the headset.": "Lasien tallennustila ei riitä.",
 	"This room is no longer on the website.": "Huone ei ole enää sivustolla.",
-	"The download failed. Try again.": "Lataus epäonnistui. Yritä uudelleen."
+	"The download failed. Try again.": "Lataus epäonnistui. Yritä uudelleen.",
+	"Colours": "Värit",
+	"Accurate": "Tarkka",
+	"Vivid": "Eloisa",
+	"Extra Vivid": "Erittäin eloisa",
+	"Vivid Cool": "Eloisa viileä",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "Tarkka vastaa tietokonetta. Muut ovat eloisampia, Eloisa viileä myös sinisempi."
 }

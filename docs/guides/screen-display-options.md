@@ -1,4 +1,4 @@
-# Screen crop, colour key and placement
+# Screen crop, colours, colour key and placement
 
 Current controls after PR #81 (2026-11-12). These features change presentation;
 they do not change the host's requested stream resolution.
@@ -45,6 +45,23 @@ Advanced → Display → Host Cursor controls whether a compatible host includes
 its operating-system cursor in captured video. It does not resize that cursor
 or change Nightfall's aiming pointer. Meteor-Vibepollo Linux preview.6 adds the
 paired API. See [host releases](meteor-host-releases.md).
+
+## Colours
+
+Settings → Screens → Colours picks the colour standard Nightfall gives the headset
+(`XR_FB_color_space`). The picture itself doesn't change, and its colours are always
+made for Rec.709. Naming a wider standard makes the headset show them richer.
+
+| Choice | Standard | |
+|---|---|---|
+| Accurate (default) | Rec.709 | Closest to the PC |
+| Vivid | P3 | Richer, with the same white |
+| Vivid Cool | Quest | What Virtual Desktop uses. Its white is slightly bluer (D75 instead of D65) |
+| Extra Vivid | Rec.2020 | What Virtual Desktop uses with "Increase color vibrance" on |
+
+It applies to everything Nightfall draws, menus included, and does nothing where the
+headset doesn't offer these standards. Virtual Desktop's choices were read from the
+headset's log on a Quest 3, Virtual Desktop 1.34.25, on 2027-01-01.
 
 ## Placement
 

@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "Esta sala tem mais de 64 MB.",
 	"Not enough space on the headset.": "Espaço insuficiente no headset.",
 	"This room is no longer on the website.": "Esta sala não está mais no site.",
-	"The download failed. Try again.": "O download falhou. Tente novamente."
+	"The download failed. Try again.": "O download falhou. Tente novamente.",
+	"Colours": "Cores",
+	"Accurate": "Fiéis",
+	"Vivid": "Vivas",
+	"Extra Vivid": "Muito vivas",
+	"Vivid Cool": "Vivas frias",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "Fiéis: como no PC. As outras são mais intensas, e Vivas frias também mais azuis."
 }

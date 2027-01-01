@@ -3409,6 +3409,9 @@ func cycle_screen_key() -> void:
 func cycle_screen_crt() -> void:
 	main.screen_image_options.cycle_crt()
 
+func cycle_screen_colours() -> void:
+	main.screen_image_options.cycle_colours()
+
 func cycle_screen_key_tolerance() -> void:
 	main.screen_image_options.cycle_key_tolerance()
 

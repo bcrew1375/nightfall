@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "Bu oda 64 MB'tan büyük.",
 	"Not enough space on the headset.": "Kulaklıkta yeterli alan yok.",
 	"This room is no longer on the website.": "Bu oda artık web sitesinde yok.",
-	"The download failed. Try again.": "İndirme başarısız oldu. Tekrar deneyin."
+	"The download failed. Try again.": "İndirme başarısız oldu. Tekrar deneyin.",
+	"Colours": "Renkler",
+	"Accurate": "Doğru",
+	"Vivid": "Canlı",
+	"Extra Vivid": "Çok canlı",
+	"Vivid Cool": "Canlı soğuk",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "Doğru, PC ile aynıdır. Diğerleri daha zengindir, Canlı soğuk ayrıca daha mavidir."
 }

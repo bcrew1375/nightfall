@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "Deze ruimte is groter dan 64 MB.",
 	"Not enough space on the headset.": "Niet genoeg ruimte op de headset.",
 	"This room is no longer on the website.": "Deze ruimte staat niet meer op de website.",
-	"The download failed. Try again.": "Downloaden mislukt. Probeer het opnieuw."
+	"The download failed. Try again.": "Downloaden mislukt. Probeer het opnieuw.",
+	"Colours": "Kleuren",
+	"Accurate": "Natuurgetrouw",
+	"Vivid": "Levendig",
+	"Extra Vivid": "Extra levendig",
+	"Vivid Cool": "Levendig koel",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "Natuurgetrouw is zoals op de pc. De rest is levendiger, Levendig koel ook blauwer."
 }

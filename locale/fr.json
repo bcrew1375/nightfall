@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "Cette pièce dépasse 64 Mo.",
 	"Not enough space on the headset.": "Espace insuffisant sur le casque.",
 	"This room is no longer on the website.": "Cette pièce n'est plus sur le site.",
-	"The download failed. Try again.": "Le téléchargement a échoué. Réessayez."
+	"The download failed. Try again.": "Le téléchargement a échoué. Réessayez.",
+	"Colours": "Couleurs",
+	"Accurate": "Fidèles",
+	"Vivid": "Vives",
+	"Extra Vivid": "Très vives",
+	"Vivid Cool": "Vives froides",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "Fidèles : comme sur le PC. Les autres sont plus intenses, Vives froides plus bleues."
 }

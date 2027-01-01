@@ -19,6 +19,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("screen", "host_background", settings.screen_host_background)
 	config.set_value("screen", "key_tolerance", settings.screen_key_tolerance)
 	config.set_value("screen", "crt_mode", settings.screen_crt_mode)
+	config.set_value("screen", "colours", settings.screen_colours)
 	config.set_value("screen", "text_smoothing", settings.text_smoothing)
 	config.set_value("meta", "settings_version", AppSettings.APP_STATE_VERSION)
 	config.set_value("browser", "resolution", settings.browser_resolution)
@@ -83,6 +84,7 @@ static func read_app(
 	settings.screen_key_mode = clampi(int(config.get_value("screen", "key_mode", 0)), 0, 3)
 	settings.screen_key_tolerance = clampi(int(config.get_value("screen", "key_tolerance", 1)), 0, 2)
 	settings.screen_crt_mode = clampi(int(config.get_value("screen", "crt_mode", 0)), 0, ScreenImageOptions.CRT_LABELS.size() - 1)
+	settings.screen_colours = clampi(int(config.get_value("screen", "colours", 0)), 0, ScreenImageOptions.COLOUR_LABELS.size() - 1)
 	settings.text_smoothing = bool(config.get_value("screen", "text_smoothing", true))
 	settings.bezel_enabled = config.get_value(
 		"screen", "bezel", AppSettings.DEFAULT_BEZEL_ENABLED)

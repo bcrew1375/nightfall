@@ -368,5 +368,11 @@
 	"This room is larger than 64 MB.": "このルームは 64 MB を超えています。",
 	"Not enough space on the headset.": "ヘッドセットの空き容量が足りません。",
 	"This room is no longer on the website.": "このルームはサイトから削除されました。",
-	"The download failed. Try again.": "ダウンロードに失敗しました。再試行してください。"
+	"The download failed. Try again.": "ダウンロードに失敗しました。再試行してください。",
+	"Colours": "発色",
+	"Accurate": "正確",
+	"Vivid": "鮮やか",
+	"Extra Vivid": "より鮮やか",
+	"Vivid Cool": "鮮やか（寒色）",
+	"Accurate matches the PC. The others make colours richer, Vivid Cool also bluer.": "「正確」はPCと同じ色です。他の設定はより鮮やかで、寒色は青みも加わります。"
 }
