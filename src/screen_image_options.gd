@@ -9,6 +9,12 @@ const TOLERANCES := [0.08, 0.16, 0.26]
 const TOLERANCE_LABELS := ["Low", "Medium", "High"]
 ## The CRT look is drawn by the native renderer, on the main screen only.
 const CRT_LABELS := ["Off", "Normal", "Fine"]
+## Which colour standard the headset is told the picture uses. The pixels are
+## always Rec.709; naming a wider one makes the headset stretch the colours.
+## Virtual Desktop uses Quest, and Rec.2020 for its "color vibrance".
+const COLOUR_LABELS := ["Accurate", "Vivid", "Extra Vivid"]
+## OpenXRFbColorSpaceExtension: Rec.709, Quest, Rec.2020.
+const COLOUR_SPACES := [3, 6, 2]
 
 static func crop_region(size: Vector2i, mode: int) -> Vector4:
 	var result := Vector4(0, 0, 1, 1)
@@ -37,6 +43,7 @@ var _sample_rect: ColorRect
 
 var main: Node3D
 var _applied := {}
+var _refused_colour_space := 0
 var _material_options := {}
 var _key_shader := preload("res://src/shaders/stereo_screen_key.gdshader")
 var _picture_key_shader := preload("res://src/shaders/stereo_screen_picture_key.gdshader")
@@ -82,6 +89,8 @@ func key_color() -> Color:
 	return color
 
 func process() -> void:
+	if Engine.has_singleton(&"OpenXRFbColorSpaceExtension"):
+		apply_colours(Engine.get_singleton(&"OpenXRFbColorSpaceExtension"))
 	_process_auto()
 	if selected_crop_mode != _last_crop_label:
 		_last_crop_label = selected_crop_mode
@@ -160,6 +169,25 @@ func set_crt(value: int):
 	main.settings.screen_crt_mode = value
 	main.ui_controller.update_option_btn(main._ui_crt_btn, CRT_LABELS[value])
 	redraw_native()
+	main.state_manager.save_state()
+
+## Runs every frame: each new OpenXR session starts at the plugin's Rec.709.
+## The plugin reports 0 until the session is ready.
+func apply_colours(extension: Object) -> void:
+	if not extension.is_enabled(): return
+	var current: int = extension.get_color_space()
+	var wanted: int = COLOUR_SPACES[main.settings.screen_colours]
+	if current == 0 or current == wanted or wanted == _refused_colour_space: return
+	extension.set_color_space(wanted)
+	_refused_colour_space = wanted if extension.get_color_space() != wanted else 0
+
+func cycle_colours() -> void:
+	set_colours((main.settings.screen_colours + 1) % COLOUR_LABELS.size())
+
+func set_colours(value: int):
+	if value < 0 or value >= COLOUR_LABELS.size() or value == main.settings.screen_colours: return
+	main.settings.screen_colours = value
+	main.ui_controller.update_option_btn(main._ui_colours_btn, COLOUR_LABELS[value])
 	main.state_manager.save_state()
 
 func cycle_key_tolerance() -> void:

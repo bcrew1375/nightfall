@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Rommet er større enn 64 MB.",
 	"Not enough space on the headset.": "Ikke nok plass på headsettet.",
 	"This room is no longer on the website.": "Rommet finnes ikke lenger på nettstedet.",
-	"The download failed. Try again.": "Nedlastingen mislyktes. Prøv igjen."
+	"The download failed. Try again.": "Nedlastingen mislyktes. Prøv igjen.",
+	"Colours": "Farger",
+	"Accurate": "Nøyaktig",
+	"Vivid": "Levende",
+	"Extra Vivid": "Ekstra levende",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "Nøyaktig er som på PC-en. Levende og Ekstra levende gir rikere farger."
 }

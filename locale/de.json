@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Dieser Raum ist größer als 64 MB.",
 	"Not enough space on the headset.": "Nicht genug Speicher auf dem Headset.",
 	"This room is no longer on the website.": "Dieser Raum ist nicht mehr auf der Website.",
-	"The download failed. Try again.": "Der Download ist fehlgeschlagen. Versuche es erneut."
+	"The download failed. Try again.": "Der Download ist fehlgeschlagen. Versuche es erneut.",
+	"Colours": "Farben",
+	"Accurate": "Originalgetreu",
+	"Vivid": "Kräftig",
+	"Extra Vivid": "Sehr kräftig",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "„Originalgetreu“ entspricht dem PC. Die anderen machen Farben kräftiger."
 }

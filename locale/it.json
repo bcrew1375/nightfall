@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Questa stanza supera i 64 MB.",
 	"Not enough space on the headset.": "Spazio insufficiente sul visore.",
 	"This room is no longer on the website.": "Questa stanza non è più sul sito.",
-	"The download failed. Try again.": "Download non riuscito. Riprova."
+	"The download failed. Try again.": "Download non riuscito. Riprova.",
+	"Colours": "Colori",
+	"Accurate": "Fedeli",
+	"Vivid": "Vivaci",
+	"Extra Vivid": "Molto vivaci",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "Fedeli: come sul PC. Vivaci e Molto vivaci: colori più intensi."
 }

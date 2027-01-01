@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "此房间超过 64 MB。",
 	"Not enough space on the headset.": "头显存储空间不足。",
 	"This room is no longer on the website.": "此房间已不在网站上。",
-	"The download failed. Try again.": "下载失败,请重试。"
+	"The download failed. Try again.": "下载失败,请重试。",
+	"Colours": "色彩",
+	"Accurate": "准确",
+	"Vivid": "鲜艳",
+	"Extra Vivid": "更鲜艳",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "“准确”与电脑一致。“鲜艳”和“更鲜艳”会让颜色更浓郁。"
 }

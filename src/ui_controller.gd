@@ -2011,6 +2011,7 @@ func _build_menu_tab(
 			if field == &"_ui_button_guide_btn": value = "On" if main.settings.button_guide_enabled else "Off"
 			if field == &"_ui_controller_models_btn": value = "On" if main.settings.controller_models_enabled else "Off"
 			if field == &"_ui_text_smoothing_btn": value = "On" if main.settings.text_smoothing else "Off"
+			if field == &"_ui_colours_btn": value = ScreenImageOptions.COLOUR_LABELS[main.settings.screen_colours]
 			if field == &"_ui_grip_scroll_btn": value = "On" if main.settings.grip_scroll_enabled else "Off"
 			if field == &"_ui_extended_bitrate_btn": value = "On" if main.settings.extended_bitrate_limits else "Off"
 			var button := make_option_btn(option["label"], value)
@@ -2312,6 +2313,7 @@ func _ordinary_choice(setting: StringName) -> Dictionary:
 		&"crop": spec = ["Crop", main.screen_image_options, "selected_crop_mode", range(ScreenImageOptions.CROP_LABELS.size()), ScreenImageOptions.CROP_LABELS, main.screen_image_options.set_crop]
 		&"key": spec = ["Colour Key", main.settings, "screen_key_mode", range(ScreenImageOptions.KEY_LABELS.size()), ScreenImageOptions.KEY_LABELS, main.screen_image_options.set_key]
 		&"crt": spec = ["CRT Filter", main.settings, "screen_crt_mode", range(ScreenImageOptions.CRT_LABELS.size()), ScreenImageOptions.CRT_LABELS, main.screen_image_options.set_crt]
+		&"colours": spec = ["Colours", main.settings, "screen_colours", range(ScreenImageOptions.COLOUR_LABELS.size()), ScreenImageOptions.COLOUR_LABELS, main.screen_image_options.set_colours]
 		&"key_tolerance": spec = ["Key Tolerance", main.settings, "screen_key_tolerance", range(ScreenImageOptions.TOLERANCE_LABELS.size()), ScreenImageOptions.TOLERANCE_LABELS, main.screen_image_options.set_key_tolerance]
 	if spec.is_empty(): return {}
 	var values: Array = spec[3]

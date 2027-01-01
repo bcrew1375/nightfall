@@ -39,6 +39,10 @@ function draw() {
     const v = Math.min(255, i * 16)
     box(`rgb(${v},${v},${v})`, 144 + 96 * i, 800, 96, 200)
   }
+  // COLOURS in quest_native_fidelity.py, in the same order.
+  const colours = ['#f00', '#0f0', '#00f', '#0ff', '#f0f', '#ff0', '#c04040', '#40c040',
+    '#4040c0', '#802020', '#208020', '#202080', '#e0b090', '#60a0e0', '#f08020', '#806040']
+  colours.forEach((colour, i) => box(colour, 144 + 96 * (i < 8 ? i : i + 1), 650, 96, 120))
 }
 onclick = () => document.documentElement.requestFullscreen()
 onresize = document.onfullscreenchange = draw

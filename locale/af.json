@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Hierdie kamer is groter as 64 MB.",
 	"Not enough space on the headset.": "Nie genoeg spasie op die headset nie.",
 	"This room is no longer on the website.": "Hierdie kamer is nie meer op die webwerf nie.",
-	"The download failed. Try again.": "Die aflaai het misluk. Probeer weer."
+	"The download failed. Try again.": "Die aflaai het misluk. Probeer weer.",
+	"Colours": "Kleure",
+	"Accurate": "Akkuraat",
+	"Vivid": "Lewendig",
+	"Extra Vivid": "Ekstra lewendig",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "Akkuraat lyk soos die rekenaar. Lewendig en Ekstra lewendig maak kleure ryker."
 }

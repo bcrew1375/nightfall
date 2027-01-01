@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Ця кімната більша за 64 МБ.",
 	"Not enough space on the headset.": "Недостатньо місця на гарнітурі.",
 	"This room is no longer on the website.": "Цієї кімнати більше немає на сайті.",
-	"The download failed. Try again.": "Завантаження не вдалося. Спробуйте ще раз."
+	"The download failed. Try again.": "Завантаження не вдалося. Спробуйте ще раз.",
+	"Colours": "Кольори",
+	"Accurate": "Точні",
+	"Vivid": "Яскраві",
+	"Extra Vivid": "Дуже яскраві",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "Точні: як на ПК. Яскраві й Дуже яскраві роблять кольори насиченішими."
 }

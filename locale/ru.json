@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Эта комната больше 64 МБ.",
 	"Not enough space on the headset.": "Недостаточно места на гарнитуре.",
 	"This room is no longer on the website.": "Этой комнаты больше нет на сайте.",
-	"The download failed. Try again.": "Загрузка не удалась. Попробуйте снова."
+	"The download failed. Try again.": "Загрузка не удалась. Попробуйте снова.",
+	"Colours": "Цвета",
+	"Accurate": "Точные",
+	"Vivid": "Яркие",
+	"Extra Vivid": "Очень яркие",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "Точные: как на ПК. Яркие и Очень яркие делают цвета насыщеннее."
 }

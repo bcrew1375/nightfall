@@ -368,5 +368,10 @@
 	"This room is larger than 64 MB.": "Ten pokój jest większy niż 64 MB.",
 	"Not enough space on the headset.": "Za mało miejsca w goglach.",
 	"This room is no longer on the website.": "Tego pokoju nie ma już na stronie.",
-	"The download failed. Try again.": "Pobieranie nie powiodło się. Spróbuj ponownie."
+	"The download failed. Try again.": "Pobieranie nie powiodło się. Spróbuj ponownie.",
+	"Colours": "Kolory",
+	"Accurate": "Wierne",
+	"Vivid": "Żywe",
+	"Extra Vivid": "Bardzo żywe",
+	"Accurate matches the PC. Vivid and Extra Vivid make colours richer.": "Wierne: jak na komputerze. Żywe i Bardzo żywe wzmacniają kolory."
 }
