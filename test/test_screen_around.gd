@@ -326,6 +326,13 @@ static func _gaps(left: VRScreen, right: VRScreen) -> Array:
 	return [1, -1].map(func(y): return _corner(left.global_transform, left.framed_size(), left.curvature, 1, y).distance_to(
 		_corner(right.global_transform, right.framed_size(), right.curvature, -1, y)))
 
+## Holds still until the screen has caught up with the hand, whatever the clock says: the
+## frames here take no time, and the hand is smoothed by how long they really took.
+func _hold_still(trigger: bool) -> void:
+	for i in 60: _frame(trigger, not trigger)
+	for i in 10: hands._screen_grab.steady(owner.hand_raycast.global_transform, 0.1)
+	for i in 2: _frame(trigger, not trigger)
+
 ## By hand: beside the main screen it lines up, and stays there.
 func _test_dragged() -> void:
 	for curvature in 3:
@@ -342,7 +349,7 @@ func _test_dragged() -> void:
 		for i in 40:
 			owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, turn * (i + 1) / 40.0), Vector3.ZERO) * start
 			_frame(true)
-		for i in 60: _frame(true)
+		_hold_still(true)
 		var before := primary.global_transform
 		_let_go()
 		var at := ScreenSnap.place_of(other.global_position)
@@ -359,7 +366,7 @@ func _test_dragged() -> void:
 		for i in 30:
 			owner.hand_raycast.global_transform = Transform3D(Basis(Vector3.UP, -0.0005 * i), Vector3.ZERO) * start
 			_frame(false, true)
-		for i in 60: _frame(false, true)
+		_hold_still(false)
 		assert(other.global_position.distance_to(held.origin) > 0.05, "By the grip it isn't held in line")
 		_let_go()
 

@@ -141,6 +141,10 @@ tests=(
 	"test/test_grid_mode_toggle.gd"
 )
 
+# Frames take a fixed time, so what moves or smooths by frame time gives the same result
+# however busy the machine is. This one times its drags by the real clock.
+REAL_TIME_TEST="test/test_grip_scroll_routing.gd"
+
 for test_file in "${tests[@]}"; do
 	test_name="$(basename "$test_file" .gd)"
 	output_file="$NIGHTFALL_TEST_DATA_ROOT/$test_name.out"
@@ -148,10 +152,14 @@ for test_file in "${tests[@]}"; do
 	user_data_dir="$NIGHTFALL_TEST_DATA_ROOT/user-data-$test_name"
 	mkdir -p "$user_data_dir"
 
+	frame_time=(--fixed-fps 90)
+	[[ "$test_file" != "$REAL_TIME_TEST" ]] || frame_time=()
+
 	echo "Running $test_file"
 	if ! XDG_DATA_HOME="$user_data_dir" "$NIGHTFALL_TEST_GODOT" \
 		--headless \
 		--xr-mode off \
+		"${frame_time[@]}" \
 		--log-file "$log_file" \
 		--path "$PROJECT_ROOT" \
 		--script "$test_file" 2>&1 | tee "$output_file"; then
