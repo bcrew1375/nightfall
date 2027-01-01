@@ -136,6 +136,7 @@ pub fn restart_command() -> io::Result<std::process::Command> {
     for name in ["APPDIR", "APPIMAGE", "ARGV0", "OWD"] { command.env_remove(name); }
     // The new process waits for this one's discovery port to close.
     command.env(crate::RESTART_ENV, "1");
+    crate::gpu_idle::mark(&mut command);
     Ok(command)
 }
 

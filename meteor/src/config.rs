@@ -54,6 +54,9 @@ pub struct Config {
     /// Extra environment for the bundled host, e.g. LD_LIBRARY_PATH for a
     /// development build linked against libraries outside the system's.
     pub host_env: std::collections::BTreeMap<String, String>,
+    /// Leave the GPUs closed until a stream needs them, and restart after one
+    /// that used an NVIDIA GPU, so virtual machines can take them (Linux).
+    pub release_idle_gpus: bool,
     /// Optional managed XR service; disabled until explicitly configured.
     pub xr: XrConfig,
     /// Where a stream's sound plays (see audio.rs).
@@ -75,6 +78,7 @@ impl Default for Config {
             host_cursor_scale: 1,
             host_binary: None,
             host_env: Default::default(),
+            release_idle_gpus: false,
             xr: XrConfig::default(),
             audio_output: crate::audio::Output::default(),
         }

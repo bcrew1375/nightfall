@@ -31,6 +31,19 @@ use crate::video_tap::{TapStats, VideoTap};
 
 const UDP_FLOW_IDLE: Duration = Duration::from_secs(30);
 
+/// Connects, and for `patience` tries again while nothing listens there yet.
+async fn connect_within(address: impl tokio::net::ToSocketAddrs + Clone, patience: Duration) -> io::Result<TcpStream> {
+    let end = tokio::time::Instant::now() + patience;
+    loop {
+        match TcpStream::connect(address.clone()).await {
+            Err(err) if err.kind() == io::ErrorKind::ConnectionRefused && tokio::time::Instant::now() < end => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Whether a client last heard from at `last_ms` still holds its flow open at `now_ms`.
 /// Whether another path of the client (multipath) pinged within UDP_FLOW_IDLE.
 fn any_path_pinging(last_pings: impl IntoIterator<Item = std::time::Instant>) -> bool {
@@ -272,7 +285,11 @@ impl Proxy {
     }
 
     async fn forward_tcp(&self, client: TcpStream, ch: Channel) -> io::Result<()> {
-        let upstream = TcpStream::connect(self.upstream(ch)).await?;
+        #[cfg(target_os = "linux")]
+        let patience = crate::gpu_idle::host_start_left();
+        #[cfg(not(target_os = "linux"))]
+        let patience = Duration::ZERO;
+        let upstream = connect_within(self.upstream(ch), patience).await?;
         client.set_nodelay(true)?;
         upstream.set_nodelay(true)?;
         let (mut client_rx, mut client_tx) = client.into_split();
@@ -879,6 +896,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn waits_for_a_host_that_is_still_starting() {
+        let free = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = free.local_addr().unwrap();
+        drop(free);
+        assert_eq!(connect_within(address, Duration::ZERO).await.unwrap_err().kind(), io::ErrorKind::ConnectionRefused);
+        let host = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            TcpListener::bind(address).await.unwrap().accept().await.unwrap();
+        });
+        connect_within(address, Duration::from_secs(5)).await.unwrap();
+        host.await.unwrap();
+    }
 
     /// A silent PC sends no audio; the client's pings keep the audio flow (and the port
     /// the host sends to) alive until it really goes away.

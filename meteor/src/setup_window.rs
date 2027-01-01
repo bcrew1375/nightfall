@@ -24,6 +24,11 @@ pub const RESTART_CODE: i32 = 10;
 
 static OPEN: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "linux")]
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Relaxed)
+}
+
 /// Opens the window unless it's open already. Call from the tokio runtime.
 pub fn open() {
     if OPEN.swap(true, Ordering::Relaxed) {

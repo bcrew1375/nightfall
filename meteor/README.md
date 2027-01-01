@@ -473,6 +473,28 @@ resolve to NVIDIA when available, otherwise ncnn's default GPU.
 Status reports the model and GPU actually loaded. Missing explicitly selected
 GPUs fail visibly. Identical-name GPUs are not yet individually distinguishable.
 
+To keep an NVIDIA GPU free for something else, such as a virtual machine with
+PCI passthrough, open **Depth model configuration…** in the tray menu, choose a
+model listed with your Intel or AMD GPU, and restart Meteor.
+From then on Meteor opens only that GPU's Vulkan driver (Linux). NVIDIA's
+opens the device files of every NVIDIA GPU and keeps them open while idle, so
+with an NVIDIA GPU selected, or none, they all stay in use. The NVIDIA GPUs
+stay in the list; choosing one needs another restart. The streaming host has
+its own choice: `adapter_name` and `encoder` in its `sunshine.conf`.
+
+With several NVIDIA cards, choosing one keeps Meteor off the others (Linux 5.13
+or later with Landlock, and cards of different models). Changing to another
+NVIDIA card needs a restart.
+
+To let virtual machines take an NVIDIA card whenever nothing streams, add
+`release_idle_gpus = true` to `meteor.toml` (Linux, off by default). Meteor then
+opens a GPU only when a stream needs it. NVIDIA's libraries keep a card open
+until the program exits, so about 10 seconds after the last stream that used
+one, Meteor restarts itself and its built-in host (about 40 seconds with a
+separate host). It waits while a session is paused, PCVR is connected, a model
+is downloading or being prepared, or a settings window is open. 3D takes a
+little longer to start, because its model loads then.
+
 EdgePad uses ncnn Vulkan on NVIDIA, AMD or Intel with a suitable driver. The new
 Vulkan VDA variants retain the learned reconstruction and temporal history:
 

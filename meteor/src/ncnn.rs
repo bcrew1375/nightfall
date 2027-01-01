@@ -18,7 +18,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 type Opaque = *mut c_void;
@@ -67,13 +67,133 @@ struct Runtime {
     /// For logs and the tray: "ncnn 1.0.20260526, NVIDIA GeForce RTX 3090".
     description: String,
     devices: Vec<String>,
+    /// NVIDIA GPUs left alone because another GPU is selected (see
+    /// vulkan_driver.rs): offered in the menu, usable after a restart.
+    unopened: Vec<String>,
 }
 
 static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
 
+/// `release_idle_gpus`: ncnn isn't open yet, so this answers for the menu.
+static CLOSED: Mutex<Option<Closed>> = Mutex::new(None);
+
+#[derive(Clone)]
+struct Closed {
+    configured: Option<PathBuf>,
+    /// The GPUs there were when `gpus` was made.
+    drivers: Vec<PathBuf>,
+    gpus: Gpus,
+}
+
+/// What `--list-gpus` found.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Gpus {
+    names: Vec<String>,
+    /// The one Auto uses.
+    default: Option<String>,
+    /// Those that run Vulkan VDA.
+    vda: Vec<String>,
+}
+
+/// Leaves ncnn and the GPUs closed until `open`. Looking at the GPUs opens
+/// them, so another process does that and exits.
+pub fn init_later(configured: Option<&Path>) -> Result<String, String> {
+    let drivers = gpu_devices();
+    let gpus = list()?;
+    let found = if gpus.names.is_empty() { "no Vulkan GPU".into() } else { gpus.names.join(", ") };
+    if let Ok(mut closed) = CLOSED.lock() {
+        *closed = Some(Closed { configured: configured.map(Path::to_path_buf), drivers, gpus });
+    }
+    Ok(format!("{found}; closed until a stream needs one"))
+}
+
+/// Opens ncnn after `init_later`; otherwise it's open already.
+pub fn open(selected: Option<&str>) -> Result<(), String> {
+    if RUNTIME.get().is_some() {
+        return Ok(());
+    }
+    let Some(configured) = CLOSED.lock().ok().and_then(|c| c.as_ref().map(|c| c.configured.clone())) else {
+        return Err("ncnn isn't loaded".into());
+    };
+    let source = init_for(configured.as_deref(), selected)?;
+    log::info!("Vulkan: {source}");
+    Ok(())
+}
+
+pub fn is_open() -> bool {
+    RUNTIME.get().is_some()
+}
+
+/// The GPUs while ncnn is closed; None once it's open. They're listed again
+/// when one came or went, for example to a virtual machine.
+fn closed() -> Option<Gpus> {
+    if is_open() {
+        return None;
+    }
+    let mut closed = CLOSED.lock().ok()?;
+    let closed = closed.as_mut()?;
+    let drivers = gpu_devices();
+    if drivers != closed.drivers
+        && let Ok(gpus) = list()
+    {
+        closed.gpus = gpus;
+        closed.drivers = drivers;
+    }
+    Some(closed.gpus.clone())
+}
+
+fn gpu_devices() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = ["/dev/dri", "/proc/driver/nvidia/gpus"]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .collect();
+    found.sort();
+    found
+}
+
+fn list() -> Result<Gpus, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let output = std::process::Command::new(exe).arg("--list-gpus").stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?;
+    parse_list(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+        let text = String::from_utf8_lossy(&output.stderr);
+        format!("can't list the GPUs ({}): {}", output.status, text.lines().last().unwrap_or_default())
+    })
+}
+
+/// The last line: a driver may print something of its own first.
+fn parse_list(output: &str) -> Option<Gpus> {
+    serde_json::from_str(output.lines().last()?).ok()
+}
+
+/// `--list-gpus`. Returns the exit code.
+pub fn list_command(configured: Option<&Path>) -> i32 {
+    if let Err(err) = init_for(configured, None) {
+        eprintln!("{err}");
+        return 1;
+    }
+    let names = gpu_names();
+    let vda = names.iter().filter(|name| crate::vda_vulkan::gpu_supported(Some(name))).cloned().collect();
+    let gpus = Gpus { default: resolved_gpu_name(None).ok(), vda, names };
+    println!("{}", serde_json::to_string(&gpus).unwrap_or_default());
+    0
+}
+
+/// Whether Vulkan VDA runs on `gpu`, while ncnn is closed.
+pub fn closed_vda_support(gpu: Option<&str>) -> Option<bool> {
+    closed().map(|gpus| gpu.is_some_and(|gpu| gpus.vda.iter().any(|name| name == gpu)))
+}
+
 /// Opens ncnn and its Vulkan instance once. Returns a description.
+#[cfg(test)]
 pub fn init(configured: Option<&Path>) -> Result<String, String> {
-    match RUNTIME.get_or_init(|| load(configured)) {
+    init_for(configured, None)
+}
+
+/// As `init`, for the GPU the user selected: the drivers of other GPUs stay
+/// closed when that's possible.
+pub fn init_for(configured: Option<&Path>, selected: Option<&str>) -> Result<String, String> {
+    match RUNTIME.get_or_init(|| crate::gpu_fence::run(|| load(configured, selected))) {
         Ok(runtime) => Ok(runtime.description.clone()),
         Err(err) => Err(err.clone()),
     }
@@ -102,7 +222,7 @@ fn candidates(configured: Option<&Path>) -> Vec<PathBuf> {
     paths
 }
 
-fn load(configured: Option<&Path>) -> Result<Runtime, String> {
+fn load(configured: Option<&Path>, selected: Option<&str>) -> Result<Runtime, String> {
     let mut errors = Vec::new();
     for path in candidates(configured) {
         // SAFETY: ncnn's own library; loading it runs its initializers.
@@ -110,7 +230,7 @@ fn load(configured: Option<&Path>) -> Result<Runtime, String> {
             Ok(lib) => {
                 // Kept for the process: models and the Vulkan instance live in it.
                 let lib: &'static libloading::Library = Box::leak(Box::new(lib));
-                return start(lib).map_err(|err| format!("{}: {err}", path.display()));
+                return start(lib, selected).map_err(|err| format!("{}: {err}", path.display()));
             }
             Err(err) => errors.push(err.to_string()),
         }
@@ -132,6 +252,8 @@ const GPU_INFO_DEVICE_NAME: &[u8] = b"?device_name@GpuInfo@ncnn@@QEBAPEBDXZ\0";
 const GPU_INFO_TYPE: &[u8] = b"?type@GpuInfo@ncnn@@QEBAHXZ\0";
 #[cfg(not(windows))]
 const CREATE_GPU_INSTANCE: &[u8] = b"_ZN4ncnn19create_gpu_instanceEPKc\0";
+#[cfg(target_os = "linux")]
+const DESTROY_GPU_INSTANCE: &[u8] = b"_ZN4ncnn20destroy_gpu_instanceEv\0";
 #[cfg(not(windows))]
 const GET_GPU_COUNT: &[u8] = b"_ZN4ncnn13get_gpu_countEv\0";
 #[cfg(not(windows))]
@@ -143,7 +265,7 @@ const GPU_INFO_DEVICE_NAME: &[u8] = b"_ZNK4ncnn7GpuInfo11device_nameEv\0";
 #[cfg(not(windows))]
 const GPU_INFO_TYPE: &[u8] = b"_ZNK4ncnn7GpuInfo4typeEv\0";
 
-fn start(lib: &'static libloading::Library) -> Result<Runtime, String> {
+fn load_symbols(lib: &'static libloading::Library) -> Result<Api, String> {
     macro_rules! sym {
         ($name:expr) => {
             // SAFETY: the symbol's type matches c_api.h / gpu.h for the
@@ -151,7 +273,7 @@ fn start(lib: &'static libloading::Library) -> Result<Runtime, String> {
             *unsafe { lib.get($name) }.map_err(|e| e.to_string())?
         };
     }
-    let api = Api {
+    Ok(Api {
         version: sym!(b"ncnn_version"),
         option_create: sym!(b"ncnn_option_create"),
         option_destroy: sym!(b"ncnn_option_destroy"),
@@ -182,43 +304,128 @@ fn start(lib: &'static libloading::Library) -> Result<Runtime, String> {
         get_gpu_info: sym!(GET_GPU_INFO),
         gpu_info_device_name: sym!(GPU_INFO_DEVICE_NAME),
         gpu_info_type: sym!(GPU_INFO_TYPE),
-    };
+    })
+}
+
+fn start(lib: &'static libloading::Library, selected: Option<&str>) -> Result<Runtime, String> {
+    let api = load_symbols(lib)?;
+    #[cfg(target_os = "linux")]
+    let destroy: unsafe extern "C" fn() =
+        // SAFETY: `void ncnn::destroy_gpu_instance()` in gpu.h.
+        *unsafe { lib.get(DESTROY_GPU_INSTANCE) }.map_err(|e| e.to_string())?;
     // SAFETY: plain calls into ncnn; the strings it returns are static.
     unsafe {
         let version = CStr::from_ptr((api.version)()).to_string_lossy().into_owned();
+        #[cfg(target_os = "linux")]
+        if let (Some(selected), Some(drivers)) = (selected, crate::vulkan_driver::only_for(selected)) {
+            let unopened = crate::vulkan_driver::nvidia_gpus();
+            // A driver update can rename a GPU; offering it under its new
+            // name needs a driver that runs one.
+            let mut other = None;
+            for driver in &drivers {
+                let Some(devices) = open_driver(&api, driver) else { continue };
+                if let Some(device) = devices.iter().position(|name| name == selected) {
+                    log::info!("Vulkan: opened only {} for {selected}", driver.display());
+                    return Ok(Runtime { api, device: device as c_int, devices, unopened, description: format!("ncnn {version}, {selected}") });
+                }
+                if other.is_none() && !devices.is_empty() {
+                    other = Some(driver);
+                }
+                destroy();
+            }
+            // Opening every driver to look further could take the GPUs the
+            // user keeps free.
+            let devices = other.and_then(|driver| open_driver(&api, driver)).unwrap_or_default();
+            let device = if devices.is_empty() { -1 } else { 0 };
+            return Ok(Runtime { api, device, devices, unopened, description: format!("ncnn {version}; the selected GPU, {selected}, wasn't found: choose another in Depth model configuration") });
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = selected;
+        let unopened = Vec::new();
         if (api.create_gpu_instance)(std::ptr::null()) != 0 || (api.get_gpu_count)() == 0 {
-            return Ok(Runtime { api, device: -1, devices: Vec::new(), description: format!("ncnn {version}, CPU only (no Vulkan GPU)") });
+            return Ok(Runtime { api, device: -1, devices: Vec::new(), unopened, description: format!("ncnn {version}, CPU only (no Vulkan GPU)") });
         }
         // ncnn prefers a discrete GPU.
-        let devices: Vec<String> = (0..(api.get_gpu_count)()).map(|i|
-            CStr::from_ptr((api.gpu_info_device_name)((api.get_gpu_info)(i))).to_string_lossy().into_owned()).collect();
+        let devices = device_names(&api);
         let device = if (0..devices.len()).all(|i|(api.gpu_info_type)((api.get_gpu_info)(i as c_int))==3) {-1}
             else {resolve_device(&devices, (api.get_default_gpu_index)(), None)?};
-        if device<0 {return Ok(Runtime {api,device,devices,description:format!("ncnn {version}, CPU only (no hardware Vulkan GPU)")});}
+        if device<0 {return Ok(Runtime {api,device,devices,unopened,description:format!("ncnn {version}, CPU only (no hardware Vulkan GPU)")});}
         let name = CStr::from_ptr((api.gpu_info_device_name)((api.get_gpu_info)(device))).to_string_lossy().into_owned();
-        Ok(Runtime { api, device, devices, description: format!("ncnn {version}, {name}") })
+        Ok(Runtime { api, device, devices, unopened, description: format!("ncnn {version}, {name}") })
     }
+}
+
+/// # Safety
+/// ncnn's GPU instance must exist.
+unsafe fn device_names(api: &Api) -> Vec<String> {
+    // SAFETY: indices below the instance's GPU count; the names are copied.
+    unsafe {
+        (0..(api.get_gpu_count)())
+            .map(|i| CStr::from_ptr((api.gpu_info_device_name)((api.get_gpu_info)(i))).to_string_lossy().into_owned())
+            .collect()
+    }
+}
+
+/// Creates ncnn's GPU instance on one Vulkan driver, without the loader.
+/// None if the driver doesn't open: given one it can't open, ncnn turns to
+/// the loader, which opens them all, so that's checked first.
+#[cfg(target_os = "linux")]
+fn open_driver(api: &Api, driver: &Path) -> Option<Vec<String>> {
+    let path = CString::new(driver.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: a Vulkan driver installed on the system. `_library` keeps it
+    // loaded until ncnn has opened it too.
+    let _library = match unsafe { libloading::Library::new(driver) } {
+        Ok(library) => library,
+        Err(err) => {
+            log::debug!("Vulkan driver {}: {err}", driver.display());
+            return None;
+        }
+    };
+    // SAFETY: a NUL-terminated path; the names are read from the new instance.
+    unsafe { ((api.create_gpu_instance)(path.as_ptr()) == 0).then(|| device_names(api)) }
 }
 
 /// Names persist across driver enumeration changes; never silently substitute
 /// another device for an explicit user selection.
 pub fn gpu_names() -> Vec<String> {
+    if let Some(gpus) = closed() {
+        return gpus.names;
+    }
     runtime().map(|r|{
         let mut seen=std::collections::HashSet::new();
         r.devices.iter().enumerate().filter(|(i,_)| {
         // SAFETY: indices refer to this runtime's immutable GPU enumeration.
         unsafe {(r.api.gpu_info_type)((r.api.get_gpu_info)(*i as c_int))!=3}
-        }).map(|(_,name)|name.clone()).filter(|name|seen.insert(name.clone())).collect()
+        }).map(|(_,name)|name.clone()).chain(r.unopened.iter().cloned()).filter(|name|seen.insert(name.clone())).collect()
     }).unwrap_or_default()
 }
 pub fn gpu_index(requested: Option<&str>) -> Result<c_int,String> {
-    let r=runtime()?;resolve_device(&r.devices,r.device,requested)
+    let r=runtime()?;check_opened(r,requested)?;resolve_device(&r.devices,r.device,requested)
 }
 pub fn resolved_gpu_name(requested: Option<&str>) -> Result<String,String> {
+    if let Some(gpus) = closed() {
+        return match requested {
+            Some(name) => gpus.names.into_iter().find(|n|n==name).ok_or_else(||format!("Selected Vulkan GPU is unavailable: {name}")),
+            None => gpus.default.ok_or_else(||"No hardware Vulkan GPU available".into()),
+        };
+    }
     let r=runtime()?;
+    check_opened(r,requested)?;
     if r.device<0 {return Err("No hardware Vulkan GPU available".into());}
     let device=resolve_device(&r.devices,r.device,requested)?;
     Ok(r.devices[device as usize].clone())
+}
+/// Whether other GPUs' drivers are open that a restart with `gpu` selected
+/// would leave closed.
+pub fn restart_frees_gpus(gpu: &str) -> bool {
+    runtime().is_ok_and(|r|r.devices.iter().any(|n|n.to_ascii_lowercase().contains("nvidia"))) && crate::vulkan_driver::only_for(Some(gpu)).is_some()
+}
+fn check_opened(runtime: &Runtime, requested: Option<&str>) -> Result<(),String> {
+    match requested {
+        Some(name) if runtime.unopened.iter().any(|n|n==name) => Err(format!("Restart Meteor to use {name}")),
+        Some(name) if runtime.devices.is_empty() => Err(format!("Selected Vulkan GPU is unavailable: {name}")),
+        _ => Ok(()),
+    }
 }
 fn resolve_device(names: &[String], default: c_int, requested: Option<&str>) -> Result<c_int,String> {
     if let Some(name)=requested {
@@ -286,6 +493,7 @@ impl NcnnModel {
         let started = Instant::now();
         let runtime = runtime()?;
         let api = &runtime.api;
+        if !cpu {check_opened(runtime,requested)?;}
         if !cpu && runtime.device < 0 {
             return Err("ncnn GPU inference requires a Vulkan GPU; select CPU instead".into());
         }
@@ -421,11 +629,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_the_gpu_list_after_a_drivers_own_output() {
+        let gpus = Gpus { names: vec!["Intel".into(), "NVIDIA".into()], default: Some("NVIDIA".into()), vda: vec!["NVIDIA".into()] };
+        let text = format!("a warning\n{}\n", serde_json::to_string(&gpus).unwrap());
+        assert_eq!(parse_list(&text), Some(gpus));
+        assert_eq!(parse_list(""), None);
+    }
+
+    #[test]
     fn reads_the_recorded_input_size() {
         let param = "7767517\n145 171\nInput                    in0                      0 1 in0 0=512 1=288 2=3\n";
         assert_eq!(input_size(param), Some((512, 288)));
         assert_eq!(input_size("7767517\n1 1\nInput in0 0 1 in0\n"), None);
         assert_eq!(input_size("7767517\n1 1\nInput in0 0 1 in0 0=8 1=8 2=1\n"), None);
+    }
+
+    /// ncnn opens the one driver it's given, and no other Vulkan driver.
+    /// Needs the library: METEOR_TEST_NCNN, or tools/fetch_ncnn.sh.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn opens_one_vulkan_driver() {
+        let loaded = || {
+            let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+            let mut names: Vec<String> = maps.lines().filter_map(|l| l.rsplit('/').next()).filter(|n| n.starts_with("libvulkan") || n.contains("nvidia")).map(str::to_string).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        let lib = std::env::var_os("METEOR_TEST_NCNN").map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ncnn/lib").join(LIB_NAME));
+        let driver = std::env::var_os("METEOR_TEST_VULKAN_DRIVER").map(PathBuf::from).expect("METEOR_TEST_VULKAN_DRIVER: a Vulkan driver's library");
+        // SAFETY: ncnn's own library, kept for the process.
+        let lib: &'static libloading::Library = Box::leak(Box::new(unsafe { libloading::Library::new(lib) }.unwrap()));
+        let api = load_symbols(lib).unwrap();
+        assert!(open_driver(&api, Path::new("/nonexistent/libvulkan_none.so")).is_none());
+        assert!(loaded().is_empty(), "a missing driver opened {:?}", loaded());
+        let devices = open_driver(&api, &driver).unwrap();
+        eprintln!("{devices:?} from {:?}", loaded());
+        assert_eq!(loaded().len(), 1);
     }
 
     /// Uses installed models/runtime; CPU output against ONNX Runtime CPU,

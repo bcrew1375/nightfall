@@ -179,7 +179,10 @@ pub fn reserve_base(config: &crate::config::Config, state: &mut State) -> Result
 /// the first time, its login. Saves host.toml.
 pub fn prepare(config: &crate::config::Config, state: &mut State, base: u16) -> Result<Instance, String> {
     let binary = binary(config).ok_or("Meteor-Vibepollo for Nightfall isn't installed")?;
-    let env = config.host_env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut env: Vec<_> = config.host_env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    if cfg!(target_os = "linux") && config.release_idle_gpus {
+        env.push(("METEOR_RELEASE_IDLE_GPUS".into(), "1".into()));
+    }
     let instance = Instance { binary, base, dir: instance_dir(), env };
     #[cfg(windows)]
     {
@@ -243,6 +246,27 @@ pub fn new_password() -> String {
     let mut bytes = [0u8; 18];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).expect("system random");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The bundled host's own account of its sessions, paused ones included,
+/// which its GameStream reply only tells their owner.
+#[cfg(target_os = "linux")]
+pub fn session_status(base: u16, state: &State) -> Result<serde_json::Value, String> {
+    // As for pairing: fixed loopback, a self-signed certificate, no redirects.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .timeout_global(Some(std::time::Duration::from_secs(5)))
+        .tls_config(ureq::tls::TlsConfig::builder().disable_verification(true).build())
+        .build()
+        .into();
+    let mut reply = agent
+        .get(format!("https://127.0.0.1:{}/api/session/status", base + 1))
+        .header("Authorization", pairing::basic_auth(&state.user, &state.password))
+        .call()
+        .map_err(|e| e.to_string())?;
+    let text = reply.body_mut().with_config().limit(4096).read_to_string().map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
