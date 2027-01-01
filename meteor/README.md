@@ -306,7 +306,18 @@ The model folder (default `~/.local/share/nightfall-meteor/models`) must contain
 `zipdepth_wide_512x288.ncnn.{param,bin}` and
 `zipdepth_edgepad_256.ncnn.{param,bin}`.
 
-To include the managed XR preview, first prepare its baseline-compatible bundle,
+To use the models and PCVR (XR) files of the official release instead of making them:
+
+```sh
+tools/build_support/fetch_meteor_release_inputs.sh /new/inputs
+METEOR_XR_BUNDLE=/new/inputs/xr-bundle meteor/tools/build_appimage.sh /new/inputs/models
+```
+
+The **Release** workflow on GitHub does this and puts the AppImage in a draft release.
+`METEOR_RELEASE_VERSION` names the version, and `NIGHTFALL_REPOSITORY` (`owner/name`) the
+repository AppImage update tools get newer versions from.
+
+To include an XR bundle built from source, first prepare its baseline-compatible bundle,
 then build:
 
 ```sh

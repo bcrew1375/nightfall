@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -52,7 +53,7 @@ def metadata(root):
         return info
     return {
         'schema': 1,
-        'nightfall_repository': 'https://github.com/tB0nE/nightfall',
+        'nightfall_repository': 'https://github.com/' + os.environ.get('NIGHTFALL_REPOSITORY', 'tB0nE/nightfall'),
         'nightfall_commit': subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip(),
         'working_tree_changes': bool(subprocess.check_output(['git', '-C', str(root), 'status', '--porcelain'])),
         'source_sha256': {name: digest(root/name) for name in names},
