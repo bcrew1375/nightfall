@@ -183,6 +183,14 @@ automatically.
 2. Sideload it with SideQuest, ADB, or [Obtainium](https://github.com/ImranR98/Obtainium)
 3. Launch Nightfall to open the welcome screen
 
+**Bluetooth headphones:** sound can trail the picture noticeably, because the
+Quest's own sound system adds delay after Nightfall. Two things reduce it:
+
+- Turn off **HD audio** for the headphones in the headset's Bluetooth settings.
+- [Quest Bluetooth latency](https://github.com/bcrew1375/quest-bluetooth-latency)
+  is a separate, experimental tool that cuts about 100 ms more. It works outside
+  Nightfall, and needs developer mode and `adb`.
+
 ### PC: with Nightfall Meteor (recommended)
 
 1. Download Meteor for your PC from [nightfallvr.com](https://nightfallvr.com)
